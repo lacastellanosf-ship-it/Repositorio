@@ -1,7 +1,10 @@
 @page "/"
+
 @implements IAsyncDisposable
 @using System.ComponentModel.DataAnnotations
+@using Citaspp.Web.Client.Components
 @using System.Globalization
+
 @inject HttpClient Http
 @inject IJSRuntime JavaScript
 @inject FirebaseClient Firebase
@@ -190,85 +193,25 @@
                 </div>
             </div>
             <footer class="agenda-footer">
-                <span><span class="footer-dot"></span> Horario @settings.StartTime.ToString("HH:mm") – @settings.EndTime.ToString("HH:mm")</span>
-                <span>Las citas se guardan automáticamente</span>
-            </footer>
-        </section>
-    }
+                        <span><span class="footer-dot"></span> Horario @settings.StartTime.ToString("HH:mm") – @settings.EndTime.ToString("HH:mm")</span>
+                        <span>Las citas se guardan automáticamente</span>
+                    </footer>
+                </section>
+            }
 </main>
 
-@if (isEditorOpen)
-{
-    <div class="modal-backdrop" role="presentation" @onclick="CloseEditor">
-        <section class="appointment-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" @onclick:stopPropagation="true">
-            <header class="modal-header">
-                <div>
-                    <p class="eyebrow">DETALLES DE LA RESERVA</p>
-                    <h2 id="modal-title">@(editingId.HasValue ? "Editar cita" : "Nueva cita")</h2>
-                </div>
-                <button type="button" class="icon-button" aria-label="Cerrar" @onclick="CloseEditor">×</button>
-            </header>
-            @if (!string.IsNullOrWhiteSpace(editorWarning))
-            {
-                <div class="notice special-day-notice" role="status">@editorWarning</div>
-            }
-            <EditForm Model="form" OnValidSubmit="SaveAppointment">
-                <DataAnnotationsValidator />
-                <ValidationSummary />
-                <label class="form-field">
-                    <span>Nombre del cliente</span>
-                    <InputText @bind-Value="form.CustomerName" maxlength="100" autocomplete="name" />
-                    <ValidationMessage For="() => form.CustomerName" />
-                </label>
-                <label class="form-field">
-                    <span>Teléfono <small>9 dígitos o 12 con prefijo internacional</small></span>
-                    <InputText @bind-Value="form.Phone" inputmode="numeric" pattern="[0-9]{9}|[0-9]{12}" maxlength="12" autocomplete="tel" />
-                    <ValidationMessage For="() => form.Phone" />
-                </label>
-                <div class="form-row">
-                    <label class="form-field">
-                        <span>Trabajador</span>
-                        <InputSelect @bind-Value="form.WorkerId">
-                            @foreach (var worker in workers)
-                            {
-                                <option value="@worker.Id">@worker.Name</option>
-                            }
-                        </InputSelect>
-                    </label>
-                    <label class="form-field">
-                        <span>Servicio</span>
-                        <InputSelect @bind-Value="form.ServiceId">
-                            @foreach (var service in services)
-                            {
-                                <option value="@service.Id">@service.Name (@service.DurationMinutes min)</option>
-                            }
-                        </InputSelect>
-                    </label>
-                </div>
-                <label class="form-field">
-                    <span>Fecha y hora</span>
-                    <InputDate @bind-Value="form.StartsAt" Type="InputDateType.DateTimeLocal" />
-                </label>
-                @if (!string.IsNullOrWhiteSpace(editorError))
-                {
-                    <div class="notice error-notice" role="alert">@editorError</div>
-                }
-                <footer class="modal-actions">
-                    @if (editingId.HasValue)
-                    {
-                        <button type="button" class="danger-button" @onclick="DeleteAppointment">Eliminar</button>
-                    }
-                    <button type="button" class="outline-button" @onclick="CloseEditor">Cancelar</button>
-                    <button type="submit" class="primary-button" disabled="@isSaving">
-                        @(isSaving ? "Guardando..." : "Guardar cita")
-                    </button>
-                </footer>
-            </EditForm>
-        </section>
-    </div>
-}
+<AppointmentEditor IsOpen="isEditorOpen"
+                           Id="editingId"
+                           Warning="@editorWarning"
+                           Form="form"
+                           Workers="workers"
+                           Services="services"
+                           OnClose="CloseEditor"
+                           OnSaved="HandleAppointmentSaved"
+                           OnDeleted="HandleAppointmentDeleted" />
 
 @if (isMoveDialogOpen)
+
 {
     <div class="modal-backdrop" role="presentation" @onclick="CloseMoveDialog">
         <section class="appointment-modal bulk-move-modal" role="dialog" aria-modal="true" aria-labelledby="move-modal-title" @onclick:stopPropagation="true">
@@ -308,20 +251,19 @@
     private ServiceResponse[] services = [];
     private HolidayResponse[] holidays = [];
     private ScheduleSettingsResponse? settings;
-    private AppointmentForm form = new();
+        private AppointmentEditor.AppointmentForm form = new();
     private int? editingId;
     private bool isLoading = true;
     private bool isRefreshing;
     private bool isEditorOpen;
-    private bool isSaving;
     private bool isMoveDialogOpen;
     private bool isBulkSaving;
     private DateTime moveFirstAppointmentStartsAt = DateTime.Today.AddHours(9);
     private HashSet<int> selectedAppointmentIds = [];
     private string? errorMessage;
-    private string? editorError;
     private string? editorWarning;
     private string? selectionError;
+
     private DotNetObjectReference<Home>? firebaseCallback;
     private int? firebaseSubscriptionId;
     private int? firebaseConfigurationSubscriptionId;
@@ -633,10 +575,9 @@
     private void OpenNewAppointment()
         => OpenNewAppointment(null, null, null);
 
-    private void OpenNewAppointment(DateOnly? date, TimeOnly? time, int? workerId)
+        private void OpenNewAppointment(DateOnly? date, TimeOnly? time, int? workerId)
     {
         editingId = null;
-        editorError = null;
         var appointmentDate = date ?? selectedDate;
         DateTime startsAt;
         if (time is { } selectedTime)
@@ -664,7 +605,7 @@
 
         errorMessage = null;
         editorWarning = SpecialDayWarning(appointmentDate);
-        form = new AppointmentForm
+        form = new AppointmentEditor.AppointmentForm
         {
             StartsAt = startsAt,
             WorkerId = workerId ?? workers.FirstOrDefault()?.Id ?? 1,
@@ -672,6 +613,7 @@
         };
         isEditorOpen = true;
     }
+
 
     private bool TryGetDefaultAppointmentStart(DateOnly date, out DateTime startsAt)
     {
@@ -710,12 +652,11 @@
             : null;
     }
 
-    private void OpenEditAppointment(AppointmentResponse appointment)
+        private void OpenEditAppointment(AppointmentResponse appointment)
     {
         editingId = appointment.Id;
-        editorError = null;
         editorWarning = SpecialDayWarning(DateOnly.FromDateTime(appointment.StartsAt.LocalDateTime));
-        form = new AppointmentForm
+        form = new AppointmentEditor.AppointmentForm
         {
             CustomerName = appointment.CustomerName,
             Phone = appointment.Phone,
@@ -725,6 +666,7 @@
         };
         isEditorOpen = true;
     }
+
 
     private void CloseEditor()
     {

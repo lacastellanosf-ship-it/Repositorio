@@ -1,0 +1,171 @@
+@using System.ComponentModel.DataAnnotations
+@using Citaspp.Web.Contracts
+@inject HttpClient Http
+
+@if (IsOpen)
+{
+    <div class="modal-backdrop" role="presentation" @onclick="Close">
+        <section class="appointment-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" @onclick:stopPropagation="true">
+            <header class="modal-header">
+                <div>
+                    <p class="eyebrow">DETALLES DE LA RESERVA</p>
+                    <h2 id="modal-title">@(Id.HasValue ? "Editar cita" : "Nueva cita")</h2>
+                </div>
+                <button type="button" class="icon-button" aria-label="Cerrar" @onclick="Close">×</button>
+            </header>
+            @if (!string.IsNullOrWhiteSpace(Warning))
+            {
+                <div class="notice special-day-notice" role="status">@Warning</div>
+            }
+            <EditForm Model="Form" OnValidSubmit="HandleValidSubmit">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+                <label class="form-field">
+                    <span>Nombre del cliente</span>
+                    <InputText @bind-Value="Form.CustomerName" maxlength="100" autocomplete="name" />
+                    <ValidationMessage For="() => Form.CustomerName" />
+                </label>
+                <label class="form-field">
+                    <span>Teléfono <small>9 dígitos o 12 con prefijo internacional</small></span>
+                    <InputText @bind-Value="Form.Phone" inputmode="numeric" pattern="[0-9]{9}|[0-9]{12}" maxlength="12" autocomplete="tel" />
+                    <ValidationMessage For="() => Form.Phone" />
+                </label>
+                <div class="form-row">
+                    <label class="form-field">
+                        <span>Trabajador</span>
+                        <InputSelect @bind-Value="Form.WorkerId">
+                            @foreach (var worker in Workers)
+                            {
+                                <option value="@worker.Id">@worker.Name</option>
+                            }
+                        </InputSelect>
+                    </label>
+                    <label class="form-field">
+                        <span>Servicio</span>
+                        <InputSelect @bind-Value="Form.ServiceId">
+                            @foreach (var service in Services)
+                            {
+                                <option value="@service.Id">@service.Name (@service.DurationMinutes min)</option>
+                            }
+                        </InputSelect>
+                    </label>
+                </div>
+                <label class="form-field">
+                    <span>Fecha y hora</span>
+                    <InputDate @bind-Value="Form.StartsAt" Type="InputDateType.DateTimeLocal" />
+                </label>
+                @if (!string.IsNullOrWhiteSpace(error))
+                {
+                    <div class="notice error-notice" role="alert">@error</div>
+                }
+                <footer class="modal-actions">
+                    @if (Id.HasValue)
+                    {
+                        <button type="button" class="danger-button" @onclick="Delete">Eliminar</button>
+                    }
+                    <button type="button" class="outline-button" @onclick="Close">Cancelar</button>
+                    <button type="submit" class="primary-button" disabled="@isSaving">
+                        @(isSaving ? "Guardando..." : "Guardar cita")
+                    </button>
+                </footer>
+            </EditForm>
+        </section>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public int? Id { get; set; }
+    [Parameter] public string? Warning { get; set; }
+    [Parameter] public AppointmentForm Form { get; set; } = new();
+    [Parameter] public WorkerResponse[] Workers { get; set; } = [];
+    [Parameter] public ServiceResponse[] Services { get; set; } = [];
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
+    [Parameter] public EventCallback<int> OnDeleted { get; set; }
+
+    private string? error;
+    private bool isSaving;
+
+    private async Task Close()
+    {
+        error = null;
+        await OnClose.InvokeAsync();
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        isSaving = true;
+        error = null;
+        try
+        {
+            var startsAt = new DateTimeOffset(DateTime.SpecifyKind(Form.StartsAt, DateTimeKind.Local));
+            HttpResponseMessage response;
+            
+            if (Id is { } id)
+            {
+                response = await Http.PutAsJsonAsync($"api/appointments/{id}", new UpdateAppointmentRequest
+                {
+                    CustomerName = Form.CustomerName,
+                    Phone = Form.Phone,
+                    WorkerId = Form.WorkerId,
+                    ServiceId = Form.ServiceId,
+                    StartsAt = startsAt
+                });
+            }
+            else
+            {
+                response = await Http.PostAsJsonAsync("api/appointments", new CreateAppointmentRequest
+                {
+                    CustomerName = Form.CustomerName,
+                    Phone = Form.Phone,
+                    WorkerId = Form.WorkerId,
+                    ServiceId = Form.ServiceId,
+                    StartsAt = startsAt
+                });
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                error = await ApiErrorReader.ReadAsync(response);
+                return;
+            }
+
+            await OnSaved.InvokeAsync();
+        }
+        catch (HttpRequestException)
+        {
+            error = "No se pudo guardar la cita. Comprueba la conexión.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task Delete()
+    {
+        if (Id is not { } id) return;
+        
+        await OnDeleted.InvokeAsync(id);
+    }
+
+    public class AppointmentForm
+    {
+        [Required(ErrorMessage = "Escribe el nombre del cliente.")]
+        [StringLength(100, ErrorMessage = "El nombre no puede superar los 100 caracteres.")]
+        public string CustomerName { get; set; } = "";
+
+        [Required(ErrorMessage = "Escribe el teléfono.")]
+        [RegularExpression(@"^(?:\d{9}|\d{12})$", ErrorMessage = "Usa 9 dígitos nacionales o 12 con prefijo internacional.")]
+        public string Phone { get; set; } = "";
+
+        [Range(1, int.MaxValue)]
+        public int WorkerId { get; set; }
+
+        [Range(1, int.MaxValue)]
+        public int ServiceId { get; set; }
+
+        public DateTime StartsAt { get; set; } = DateTime.Now;
+    }
+}

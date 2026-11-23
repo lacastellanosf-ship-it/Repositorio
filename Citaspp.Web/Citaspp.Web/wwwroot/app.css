@@ -1286,11 +1286,66 @@ h1 span {
     }
 }
 
-@media (max-width: 560px) {
-    .authorized-user-form {
-        align-items: stretch;
-        flex-direction: column;
+/* Optimizaciones para móvil y accesibilidad táctil */
+@media (max-width: 768px) {
+    .calendar-scroll {
+        scrollbar-width: thin;
+        -webkit-overflow-scrolling: touch;
     }
+
+    .week-grid {
+        /* Reducimos el ancho mínimo en móvil para que no sea excesivo, 
+           pero mantenemos suficiente espacio para leer */
+        min-width: 900px; 
+    }
+
+    /* Aumentamos el tamaño de los slots para que sea más fácil pulsar con el dedo */
+    .empty-slot {
+        cursor: pointer;
+        /* El área de toque es mayor de lo que parece visualmente */
+        min-height: 44px; 
+        z-index: 3;
+    }
+
+    .appointment-card {
+        padding: 6px 8px; /* Más aire para leer en pantallas pequeñas */
+        min-height: 30px;
+    }
+
+    /* El modal en móvil debe ser casi pantalla completa */
+    .modal-backdrop {
+        padding: 10px;
+        align-items: end; /* Aparece desde abajo tipo 'drawer' */
+    }
+
+    .appointment-modal {
+        width: 100%;
+        max-height: 90vh;
+        border-bottom-left-radius: 0;
+        border-bottom-right-radius: 0;
+        animation: slideUp 0.3s ease-out;
+    }
+
+    @keyframes slideUp {
+        from { transform: translateY(100%); }
+        to { transform: translateY(0); }
+    }
+}
+
+/* Mejora de visibilidad de los slots vacíos */
+.empty-slot::after {
+    content: '';
+    position: absolute;
+    inset: 2px;
+    border: 1px dashed rgba(255,255,255,0.05);
+    border-radius: 4px;
+    pointer-events: none;
+}
+
+.empty-slot:active {
+    background: rgba(19, 203, 232, 0.3);
+}
+
 
     .app-shell {
         padding-right: 12px;
