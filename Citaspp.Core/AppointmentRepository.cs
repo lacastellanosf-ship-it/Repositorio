@@ -45,6 +45,8 @@ public sealed class AppointmentRepository
             );
             CREATE INDEX IF NOT EXISTS idx_appointments_worker_date
                 ON appointments(worker_id, starts_at);
+            CREATE INDEX IF NOT EXISTS idx_appointments_starts_at
+                ON appointments(starts_at);
             """;
         command.ExecuteNonQuery();
 

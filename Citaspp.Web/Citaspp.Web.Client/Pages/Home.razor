@@ -263,6 +263,10 @@
     private string? errorMessage;
     private string? editorWarning;
     private string? selectionError;
+    private Dictionary<DateOnly, AppointmentResponse[]> appointmentsByDay = [];
+    private Dictionary<int, int> workerIndexes = [];
+    private Dictionary<int, string> workerNames = [];
+    private Dictionary<int, string> workerColors = [];
 
     private DotNetObjectReference<Home>? firebaseCallback;
     private int? firebaseSubscriptionId;
@@ -372,11 +376,13 @@
         holidays = refreshedHolidays;
         settings = refreshedSettings;
         appointments = refreshedAppointments;
+        RebuildScheduleIndexes();
     }
 
     private async Task LoadAppointments()
     {
         appointments = await FetchAppointments();
+        RebuildScheduleIndexes();
     }
 
     private async Task<AppointmentResponse[]> FetchAppointments()
@@ -423,6 +429,7 @@
         => InvokeAsync(() =>
         {
             appointments = refreshedAppointments.Select(WithCurrentServiceName).ToArray();
+            RebuildScheduleIndexes();
             StateHasChanged();
         });
 
@@ -448,6 +455,7 @@
                     holiday.Name))
                 .ToArray();
             appointments = appointments.Select(WithCurrentServiceName).ToArray();
+            RebuildScheduleIndexes();
             StateHasChanged();
         });
 
@@ -506,7 +514,21 @@
     }
 
     private AppointmentResponse[] AppointmentsFor(DateOnly day)
-        => appointments.Where(appointment => DateOnly.FromDateTime(appointment.StartsAt.LocalDateTime) == day).ToArray();
+        => appointmentsByDay.TryGetValue(day, out var dayAppointments)
+            ? dayAppointments
+            : [];
+
+    private void RebuildScheduleIndexes()
+    {
+        workerIndexes = workers
+            .Select((worker, index) => (worker.Id, index))
+            .ToDictionary(item => item.Id, item => item.index);
+        workerNames = workers.ToDictionary(worker => worker.Id, worker => worker.Name);
+        workerColors = workers.ToDictionary(worker => worker.Id, worker => worker.Color);
+        appointmentsByDay = appointments
+            .GroupBy(appointment => DateOnly.FromDateTime(appointment.StartsAt.LocalDateTime))
+            .ToDictionary(group => group.Key, group => group.ToArray());
+    }
 
     private HolidayResponse? FindHoliday(DateOnly day)
         => holidays.FirstOrDefault(holiday => DateOnly.FromDateTime(holiday.Date.LocalDateTime) == day);
@@ -550,7 +572,7 @@
 
     private string EmptySlotStyle(WorkerResponse worker, TimeOnly time)
     {
-        var workerIndex = Array.FindIndex(workers, candidate => candidate.Id == worker.Id);
+        workerIndexes.TryGetValue(worker.Id, out var workerIndex);
         var workerCount = Math.Max(1, workers.Length);
         var left = Math.Max(0, workerIndex) * 100d / workerCount;
         var width = 100d / workerCount;
@@ -559,18 +581,19 @@
 
     private string AppointmentStyle(AppointmentResponse appointment)
     {
-        var workerIndex = Array.FindIndex(workers, worker => worker.Id == appointment.WorkerId);
+        workerIndexes.TryGetValue(appointment.WorkerId, out var workerIndex);
         var workerCount = Math.Max(1, workers.Length);
         var top = (appointment.StartsAt.LocalDateTime.TimeOfDay - settings!.StartTime.ToTimeSpan()).TotalMinutes * PixelsPerMinute;
         var height = appointment.DurationMinutes * PixelsPerMinute;
         var left = Math.Max(0, workerIndex) * 100d / workerCount;
         var width = 100d / workerCount;
-        var color = workers.FirstOrDefault(worker => worker.Id == appointment.WorkerId)?.Color ?? "#13CBE8";
+        workerColors.TryGetValue(appointment.WorkerId, out var color);
+        color ??= "#13CBE8";
         return FormattableString.Invariant($"top:{top:0.##}px;height:{height:0.##}px;left:calc({left:0.##}% + 2px);width:calc({width:0.##}% - 4px);--appointment-color:{color}");
     }
 
     private string WorkerName(int workerId)
-        => workers.FirstOrDefault(worker => worker.Id == workerId)?.Name ?? "Trabajador";
+        => workerNames.TryGetValue(workerId, out var name) ? name : "Trabajador";
 
     private void OpenNewAppointment()
         => OpenNewAppointment(null, null, null);
@@ -671,8 +694,42 @@
     private void CloseEditor()
     {
         isEditorOpen = false;
-        editorError = null;
         editorWarning = null;
+    }
+
+    private async Task HandleAppointmentSaved()
+    {
+        CloseEditor();
+        await LoadAppointments();
+    }
+
+    private async Task HandleAppointmentDeleted(int id)
+    {
+        if (!await JavaScript.InvokeAsync<bool>("confirm", "¿Quieres eliminar esta cita?"))
+        {
+            return;
+        }
+
+        try
+        {
+            var response = await Http.DeleteAsync($"api/appointments/{id}");
+            if (!response.IsSuccessStatusCode)
+            {
+                errorMessage = await ApiErrorReader.ReadAsync(response);
+                return;
+            }
+
+            CloseEditor();
+            await LoadAppointments();
+        }
+        catch (HttpRequestException)
+        {
+            errorMessage = "No se pudo eliminar la cita. Comprueba la conexión con la agenda.";
+        }
+        catch (JSException exception)
+        {
+            errorMessage = FirebaseClient.UserFriendlyError(exception);
+        }
     }
 
     private string? SpecialDayWarning(DateOnly date)
@@ -789,109 +846,4 @@
         }
     }
 
-    private async Task SaveAppointment()
-    {
-        isSaving = true;
-        editorError = null;
-        try
-        {
-            if (editingId is null && PastAppointmentError(form.StartsAt) is { } pastError)
-            {
-                editorError = pastError;
-                return;
-            }
-
-            var startsAt = new DateTimeOffset(DateTime.SpecifyKind(form.StartsAt, DateTimeKind.Local));
-            HttpResponseMessage response;
-            if (editingId is { } id)
-            {
-                response = await Http.PutAsJsonAsync($"api/appointments/{id}", new UpdateAppointmentRequest
-                {
-                    CustomerName = form.CustomerName,
-                    Phone = form.Phone,
-                    WorkerId = form.WorkerId,
-                    ServiceId = form.ServiceId,
-                    StartsAt = startsAt
-                });
-            }
-            else
-            {
-                response = await Http.PostAsJsonAsync("api/appointments", new CreateAppointmentRequest
-                {
-                    CustomerName = form.CustomerName,
-                    Phone = form.Phone,
-                    WorkerId = form.WorkerId,
-                    ServiceId = form.ServiceId,
-                    StartsAt = startsAt
-                });
-            }
-
-            if (!response.IsSuccessStatusCode)
-            {
-                editorError = await ApiErrorReader.ReadAsync(response);
-                return;
-            }
-
-            CloseEditor();
-            await LoadAppointments();
-        }
-        catch (HttpRequestException)
-        {
-            editorError = "No se pudo guardar la cita. Comprueba la conexión con la agenda.";
-        }
-        finally
-        {
-            isSaving = false;
-        }
-    }
-
-    private async Task DeleteAppointment()
-    {
-        if (editingId is not { } id || !await JavaScript.InvokeAsync<bool>("confirm", "¿Quieres eliminar esta cita?"))
-        {
-            return;
-        }
-
-        isSaving = true;
-        editorError = null;
-        try
-        {
-            var response = await Http.DeleteAsync($"api/appointments/{id}");
-            if (!response.IsSuccessStatusCode)
-            {
-                editorError = await ApiErrorReader.ReadAsync(response);
-                return;
-            }
-
-            CloseEditor();
-            await LoadAppointments();
-        }
-        catch (HttpRequestException)
-        {
-            editorError = "No se pudo eliminar la cita. Comprueba la conexión con la agenda.";
-        }
-        finally
-        {
-            isSaving = false;
-        }
-    }
-
-    private sealed class AppointmentForm
-    {
-        [Required(ErrorMessage = "Escribe el nombre del cliente.")]
-        [StringLength(100, ErrorMessage = "El nombre no puede superar los 100 caracteres.")]
-        public string CustomerName { get; set; } = "";
-
-        [Required(ErrorMessage = "Escribe el teléfono.")]
-        [RegularExpression(@"^(?:\d{9}|\d{12})$", ErrorMessage = "Usa 9 dígitos nacionales o 12 con prefijo internacional.")]
-        public string Phone { get; set; } = "";
-
-        [Range(1, int.MaxValue)]
-        public int WorkerId { get; set; }
-
-        [Range(1, int.MaxValue)]
-        public int ServiceId { get; set; }
-
-        public DateTime StartsAt { get; set; } = DateTime.Now;
-    }
 }
