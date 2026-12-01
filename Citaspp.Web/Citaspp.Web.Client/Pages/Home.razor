@@ -1,7 +1,10 @@
 @page "/"
+
 @implements IAsyncDisposable
 @using System.ComponentModel.DataAnnotations
+@using Citaspp.Web.Client.Components
 @using System.Globalization
+
 @inject HttpClient Http
 @inject IJSRuntime JavaScript
 @inject FirebaseClient Firebase
@@ -15,8 +18,8 @@
             <span>CITAS<span class="brand-dot">.</span></span>
         </a>
         <div class="topbar-actions">
-            <div class="topbar-status"><span class="status-dot"></span> @(Firebase.IsConfigured ? "Agenda sincronizada" : "Agenda local")</div>
-            <button type="button" class="header-action sync-button" title="@(Firebase.IsConfigured ? "Actualizar citas desde Firestore" : "Volver a cargar los datos guardados en este dispositivo")" disabled="@isRefreshing" @onclick="RefreshSchedule">
+            <div class="topbar-status"><span class="status-dot"></span> @(isRefreshing ? "Consultando Firestore..." : errorMessage is null ? "Agenda sincronizada" : "Datos no confirmados")</div>
+            <button type="button" class="header-action sync-button" title="Consultar la agenda directamente en Firestore" disabled="@isRefreshing" @onclick="RefreshSchedule">
                 <span class="sync-icon @(isRefreshing ? "syncing" : "")">↻</span>
                 <span>Actualizar</span>
             </button>
@@ -190,85 +193,25 @@
                 </div>
             </div>
             <footer class="agenda-footer">
-                <span><span class="footer-dot"></span> Horario @settings.StartTime.ToString("HH:mm") – @settings.EndTime.ToString("HH:mm")</span>
-                <span>Las citas se guardan automáticamente</span>
-            </footer>
-        </section>
-    }
+                        <span><span class="footer-dot"></span> Horario @settings.StartTime.ToString("HH:mm") – @settings.EndTime.ToString("HH:mm")</span>
+                        <span>Las citas se guardan automáticamente</span>
+                    </footer>
+                </section>
+            }
 </main>
 
-@if (isEditorOpen)
-{
-    <div class="modal-backdrop" role="presentation" @onclick="CloseEditor">
-        <section class="appointment-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" @onclick:stopPropagation="true">
-            <header class="modal-header">
-                <div>
-                    <p class="eyebrow">DETALLES DE LA RESERVA</p>
-                    <h2 id="modal-title">@(editingId.HasValue ? "Editar cita" : "Nueva cita")</h2>
-                </div>
-                <button type="button" class="icon-button" aria-label="Cerrar" @onclick="CloseEditor">×</button>
-            </header>
-            @if (!string.IsNullOrWhiteSpace(editorWarning))
-            {
-                <div class="notice special-day-notice" role="status">@editorWarning</div>
-            }
-            <EditForm Model="form" OnValidSubmit="SaveAppointment">
-                <DataAnnotationsValidator />
-                <ValidationSummary />
-                <label class="form-field">
-                    <span>Nombre del cliente</span>
-                    <InputText @bind-Value="form.CustomerName" maxlength="100" autocomplete="name" />
-                    <ValidationMessage For="() => form.CustomerName" />
-                </label>
-                <label class="form-field">
-                    <span>Teléfono <small>9 dígitos o 12 con prefijo internacional</small></span>
-                    <InputText @bind-Value="form.Phone" inputmode="numeric" pattern="[0-9]{9}|[0-9]{12}" maxlength="12" autocomplete="tel" />
-                    <ValidationMessage For="() => form.Phone" />
-                </label>
-                <div class="form-row">
-                    <label class="form-field">
-                        <span>Trabajador</span>
-                        <InputSelect @bind-Value="form.WorkerId">
-                            @foreach (var worker in workers)
-                            {
-                                <option value="@worker.Id">@worker.Name</option>
-                            }
-                        </InputSelect>
-                    </label>
-                    <label class="form-field">
-                        <span>Servicio</span>
-                        <InputSelect @bind-Value="form.ServiceId">
-                            @foreach (var service in services)
-                            {
-                                <option value="@service.Id">@service.Name (@service.DurationMinutes min)</option>
-                            }
-                        </InputSelect>
-                    </label>
-                </div>
-                <label class="form-field">
-                    <span>Fecha y hora</span>
-                    <InputDate @bind-Value="form.StartsAt" Type="InputDateType.DateTimeLocal" />
-                </label>
-                @if (!string.IsNullOrWhiteSpace(editorError))
-                {
-                    <div class="notice error-notice" role="alert">@editorError</div>
-                }
-                <footer class="modal-actions">
-                    @if (editingId.HasValue)
-                    {
-                        <button type="button" class="danger-button" @onclick="DeleteAppointment">Eliminar</button>
-                    }
-                    <button type="button" class="outline-button" @onclick="CloseEditor">Cancelar</button>
-                    <button type="submit" class="primary-button" disabled="@isSaving">
-                        @(isSaving ? "Guardando..." : "Guardar cita")
-                    </button>
-                </footer>
-            </EditForm>
-        </section>
-    </div>
-}
+<AppointmentEditor IsOpen="isEditorOpen"
+                           Id="editingId"
+                           Warning="@editorWarning"
+                           Form="form"
+                           Workers="workers"
+                           Services="services"
+                           OnClose="CloseEditor"
+                           OnSaved="HandleAppointmentSaved"
+                           OnDeleted="HandleAppointmentDeleted" />
 
 @if (isMoveDialogOpen)
+
 {
     <div class="modal-backdrop" role="presentation" @onclick="CloseMoveDialog">
         <section class="appointment-modal bulk-move-modal" role="dialog" aria-modal="true" aria-labelledby="move-modal-title" @onclick:stopPropagation="true">
@@ -308,20 +251,23 @@
     private ServiceResponse[] services = [];
     private HolidayResponse[] holidays = [];
     private ScheduleSettingsResponse? settings;
-    private AppointmentForm form = new();
+        private AppointmentEditor.AppointmentForm form = new();
     private int? editingId;
     private bool isLoading = true;
     private bool isRefreshing;
     private bool isEditorOpen;
-    private bool isSaving;
     private bool isMoveDialogOpen;
     private bool isBulkSaving;
     private DateTime moveFirstAppointmentStartsAt = DateTime.Today.AddHours(9);
     private HashSet<int> selectedAppointmentIds = [];
     private string? errorMessage;
-    private string? editorError;
     private string? editorWarning;
     private string? selectionError;
+    private Dictionary<DateOnly, AppointmentResponse[]> appointmentsByDay = [];
+    private Dictionary<int, int> workerIndexes = [];
+    private Dictionary<int, string> workerNames = [];
+    private Dictionary<int, string> workerColors = [];
+
     private DotNetObjectReference<Home>? firebaseCallback;
     private int? firebaseSubscriptionId;
     private int? firebaseConfigurationSubscriptionId;
@@ -399,17 +345,24 @@
         try
         {
             await LoadScheduleData();
+            await SubscribeConfigurationAsync();
+            await SubscribeAppointmentsToWeekAsync();
             errorMessage = null;
         }
         catch (HttpRequestException)
         {
-            errorMessage = Firebase.IsConfigured
-                ? "No se pudieron actualizar las citas desde Firestore."
-                : "No se pudo actualizar la agenda local.";
+            ClearScheduleData();
+            errorMessage = "No se pudieron actualizar las citas desde Firestore.";
         }
         catch (System.Text.Json.JsonException)
         {
+            ClearScheduleData();
             errorMessage = "El servidor devolvió datos que no se pudieron interpretar.";
+        }
+        catch (JSException exception)
+        {
+            ClearScheduleData();
+            errorMessage = FirebaseClient.UserFriendlyError(exception);
         }
         finally
         {
@@ -430,11 +383,27 @@
         holidays = refreshedHolidays;
         settings = refreshedSettings;
         appointments = refreshedAppointments;
+        RebuildScheduleIndexes();
     }
 
     private async Task LoadAppointments()
     {
         appointments = await FetchAppointments();
+        RebuildScheduleIndexes();
+    }
+
+    private void ClearScheduleData()
+    {
+        appointments = [];
+        workers = [];
+        services = [];
+        holidays = [];
+        settings = null;
+        isEditorOpen = false;
+        isMoveDialogOpen = false;
+        selectionError = null;
+        ClearSelection();
+        RebuildScheduleIndexes();
     }
 
     private async Task<AppointmentResponse[]> FetchAppointments()
@@ -472,6 +441,12 @@
             return;
         }
 
+        if (firebaseConfigurationSubscriptionId is { } currentSubscription)
+        {
+            await Firebase.UnsubscribeConfigurationAsync(currentSubscription);
+            firebaseConfigurationSubscriptionId = null;
+        }
+
         firebaseCallback ??= DotNetObjectReference.Create(this);
         firebaseConfigurationSubscriptionId = await Firebase.SubscribeConfigurationAsync(firebaseCallback);
     }
@@ -481,6 +456,7 @@
         => InvokeAsync(() =>
         {
             appointments = refreshedAppointments.Select(WithCurrentServiceName).ToArray();
+            RebuildScheduleIndexes();
             StateHasChanged();
         });
 
@@ -506,6 +482,7 @@
                     holiday.Name))
                 .ToArray();
             appointments = appointments.Select(WithCurrentServiceName).ToArray();
+            RebuildScheduleIndexes();
             StateHasChanged();
         });
 
@@ -513,6 +490,7 @@
     public Task OnFirebaseAppointmentsError(string message)
         => InvokeAsync(() =>
         {
+            ClearScheduleData();
             errorMessage = $"No se pudieron sincronizar las citas en tiempo real: {message}";
             StateHasChanged();
         });
@@ -521,6 +499,7 @@
     public Task OnFirebaseConfigurationError(string message)
         => InvokeAsync(() =>
         {
+            ClearScheduleData();
             errorMessage = $"No se pudo sincronizar la configuración: {message}";
             StateHasChanged();
         });
@@ -537,10 +516,14 @@
         }
         catch (HttpRequestException)
         {
+            appointments = [];
+            RebuildScheduleIndexes();
             errorMessage = "No se pudieron cargar las citas de esa semana.";
         }
         catch (JSException exception)
         {
+            appointments = [];
+            RebuildScheduleIndexes();
             errorMessage = FirebaseClient.UserFriendlyError(exception);
         }
     }
@@ -564,7 +547,21 @@
     }
 
     private AppointmentResponse[] AppointmentsFor(DateOnly day)
-        => appointments.Where(appointment => DateOnly.FromDateTime(appointment.StartsAt.LocalDateTime) == day).ToArray();
+        => appointmentsByDay.TryGetValue(day, out var dayAppointments)
+            ? dayAppointments
+            : [];
+
+    private void RebuildScheduleIndexes()
+    {
+        workerIndexes = workers
+            .Select((worker, index) => (worker.Id, index))
+            .ToDictionary(item => item.Id, item => item.index);
+        workerNames = workers.ToDictionary(worker => worker.Id, worker => worker.Name);
+        workerColors = workers.ToDictionary(worker => worker.Id, worker => worker.Color);
+        appointmentsByDay = appointments
+            .GroupBy(appointment => DateOnly.FromDateTime(appointment.StartsAt.LocalDateTime))
+            .ToDictionary(group => group.Key, group => group.ToArray());
+    }
 
     private HolidayResponse? FindHoliday(DateOnly day)
         => holidays.FirstOrDefault(holiday => DateOnly.FromDateTime(holiday.Date.LocalDateTime) == day);
@@ -608,7 +605,7 @@
 
     private string EmptySlotStyle(WorkerResponse worker, TimeOnly time)
     {
-        var workerIndex = Array.FindIndex(workers, candidate => candidate.Id == worker.Id);
+        workerIndexes.TryGetValue(worker.Id, out var workerIndex);
         var workerCount = Math.Max(1, workers.Length);
         var left = Math.Max(0, workerIndex) * 100d / workerCount;
         var width = 100d / workerCount;
@@ -617,26 +614,26 @@
 
     private string AppointmentStyle(AppointmentResponse appointment)
     {
-        var workerIndex = Array.FindIndex(workers, worker => worker.Id == appointment.WorkerId);
+        workerIndexes.TryGetValue(appointment.WorkerId, out var workerIndex);
         var workerCount = Math.Max(1, workers.Length);
         var top = (appointment.StartsAt.LocalDateTime.TimeOfDay - settings!.StartTime.ToTimeSpan()).TotalMinutes * PixelsPerMinute;
         var height = appointment.DurationMinutes * PixelsPerMinute;
         var left = Math.Max(0, workerIndex) * 100d / workerCount;
         var width = 100d / workerCount;
-        var color = workers.FirstOrDefault(worker => worker.Id == appointment.WorkerId)?.Color ?? "#13CBE8";
+        workerColors.TryGetValue(appointment.WorkerId, out var color);
+        color ??= "#13CBE8";
         return FormattableString.Invariant($"top:{top:0.##}px;height:{height:0.##}px;left:calc({left:0.##}% + 2px);width:calc({width:0.##}% - 4px);--appointment-color:{color}");
     }
 
     private string WorkerName(int workerId)
-        => workers.FirstOrDefault(worker => worker.Id == workerId)?.Name ?? "Trabajador";
+        => workerNames.TryGetValue(workerId, out var name) ? name : "Trabajador";
 
     private void OpenNewAppointment()
         => OpenNewAppointment(null, null, null);
 
-    private void OpenNewAppointment(DateOnly? date, TimeOnly? time, int? workerId)
+        private void OpenNewAppointment(DateOnly? date, TimeOnly? time, int? workerId)
     {
         editingId = null;
-        editorError = null;
         var appointmentDate = date ?? selectedDate;
         DateTime startsAt;
         if (time is { } selectedTime)
@@ -664,7 +661,7 @@
 
         errorMessage = null;
         editorWarning = SpecialDayWarning(appointmentDate);
-        form = new AppointmentForm
+        form = new AppointmentEditor.AppointmentForm
         {
             StartsAt = startsAt,
             WorkerId = workerId ?? workers.FirstOrDefault()?.Id ?? 1,
@@ -672,6 +669,7 @@
         };
         isEditorOpen = true;
     }
+
 
     private bool TryGetDefaultAppointmentStart(DateOnly date, out DateTime startsAt)
     {
@@ -710,12 +708,11 @@
             : null;
     }
 
-    private void OpenEditAppointment(AppointmentResponse appointment)
+        private void OpenEditAppointment(AppointmentResponse appointment)
     {
         editingId = appointment.Id;
-        editorError = null;
         editorWarning = SpecialDayWarning(DateOnly.FromDateTime(appointment.StartsAt.LocalDateTime));
-        form = new AppointmentForm
+        form = new AppointmentEditor.AppointmentForm
         {
             CustomerName = appointment.CustomerName,
             Phone = appointment.Phone,
@@ -726,11 +723,61 @@
         isEditorOpen = true;
     }
 
+
     private void CloseEditor()
     {
         isEditorOpen = false;
-        editorError = null;
         editorWarning = null;
+    }
+
+    private async Task HandleAppointmentSaved()
+    {
+        CloseEditor();
+        try
+        {
+            await LoadAppointments();
+            errorMessage = null;
+        }
+        catch (HttpRequestException)
+        {
+            ClearScheduleData();
+            errorMessage = "La cita se guardó en Firestore, pero no se pudo recargar la agenda. Pulsa Actualizar para volver a intentarlo.";
+        }
+    }
+
+    private async Task HandleAppointmentDeleted(int id)
+    {
+        if (!await JavaScript.InvokeAsync<bool>("confirm", "¿Quieres eliminar esta cita?"))
+        {
+            return;
+        }
+
+        var deletionConfirmed = false;
+        try
+        {
+            var response = await Http.DeleteAsync($"api/appointments/{id}");
+            if (!response.IsSuccessStatusCode)
+            {
+                errorMessage = await ApiErrorReader.ReadAsync(response);
+                return;
+            }
+
+            deletionConfirmed = true;
+            CloseEditor();
+            await LoadAppointments();
+            errorMessage = null;
+        }
+        catch (HttpRequestException)
+        {
+            ClearScheduleData();
+            errorMessage = deletionConfirmed
+                ? "La cita se eliminó en Firestore, pero no se pudo recargar la agenda. Pulsa Actualizar para volver a intentarlo."
+                : "No se pudo confirmar la eliminación de la cita en Firestore.";
+        }
+        catch (JSException exception)
+        {
+            errorMessage = FirebaseClient.UserFriendlyError(exception);
+        }
     }
 
     private string? SpecialDayWarning(DateOnly date)
@@ -779,6 +826,7 @@
 
         isBulkSaving = true;
         selectionError = null;
+        var moveConfirmed = false;
         try
         {
             var response = await Http.PostAsJsonAsync("api/appointments/move", new MoveAppointmentsRequest
@@ -792,19 +840,37 @@
                 return;
             }
 
+            moveConfirmed = true;
             isMoveDialogOpen = false;
             selectedDate = DateOnly.FromDateTime(moveFirstAppointmentStartsAt);
             ClearSelection();
             await LoadAppointments();
             await SubscribeAppointmentsToWeekAsync();
+            errorMessage = null;
         }
         catch (HttpRequestException)
         {
-            selectionError = "No se pudieron mover las citas seleccionadas.";
+            if (moveConfirmed)
+            {
+                ClearScheduleData();
+                errorMessage = "Las citas se guardaron en Firestore, pero no se pudo recargar la agenda. Pulsa Actualizar para volver a intentarlo.";
+            }
+            else
+            {
+                selectionError = "No se pudieron confirmar los cambios en Firestore.";
+            }
         }
         catch (JSException exception)
         {
-            selectionError = FirebaseClient.UserFriendlyError(exception);
+            if (moveConfirmed)
+            {
+                ClearScheduleData();
+                errorMessage = FirebaseClient.UserFriendlyError(exception);
+            }
+            else
+            {
+                selectionError = FirebaseClient.UserFriendlyError(exception);
+            }
         }
         finally
         {
@@ -822,6 +888,7 @@
 
         isBulkSaving = true;
         selectionError = null;
+        var deletionConfirmed = false;
         try
         {
             var response = await Http.PostAsJsonAsync("api/appointments/bulk-delete", new DeleteAppointmentsRequest
@@ -834,12 +901,34 @@
                 return;
             }
 
+            deletionConfirmed = true;
             ClearSelection();
             await LoadAppointments();
+            errorMessage = null;
         }
         catch (HttpRequestException)
         {
-            selectionError = "No se pudieron eliminar las citas seleccionadas.";
+            if (deletionConfirmed)
+            {
+                ClearScheduleData();
+                errorMessage = "Las citas se eliminaron de Firestore, pero no se pudo recargar la agenda. Pulsa Actualizar para volver a intentarlo.";
+            }
+            else
+            {
+                selectionError = "No se pudieron confirmar las eliminaciones en Firestore.";
+            }
+        }
+        catch (JSException exception)
+        {
+            if (deletionConfirmed)
+            {
+                ClearScheduleData();
+                errorMessage = FirebaseClient.UserFriendlyError(exception);
+            }
+            else
+            {
+                selectionError = FirebaseClient.UserFriendlyError(exception);
+            }
         }
         finally
         {
@@ -847,109 +936,4 @@
         }
     }
 
-    private async Task SaveAppointment()
-    {
-        isSaving = true;
-        editorError = null;
-        try
-        {
-            if (editingId is null && PastAppointmentError(form.StartsAt) is { } pastError)
-            {
-                editorError = pastError;
-                return;
-            }
-
-            var startsAt = new DateTimeOffset(DateTime.SpecifyKind(form.StartsAt, DateTimeKind.Local));
-            HttpResponseMessage response;
-            if (editingId is { } id)
-            {
-                response = await Http.PutAsJsonAsync($"api/appointments/{id}", new UpdateAppointmentRequest
-                {
-                    CustomerName = form.CustomerName,
-                    Phone = form.Phone,
-                    WorkerId = form.WorkerId,
-                    ServiceId = form.ServiceId,
-                    StartsAt = startsAt
-                });
-            }
-            else
-            {
-                response = await Http.PostAsJsonAsync("api/appointments", new CreateAppointmentRequest
-                {
-                    CustomerName = form.CustomerName,
-                    Phone = form.Phone,
-                    WorkerId = form.WorkerId,
-                    ServiceId = form.ServiceId,
-                    StartsAt = startsAt
-                });
-            }
-
-            if (!response.IsSuccessStatusCode)
-            {
-                editorError = await ApiErrorReader.ReadAsync(response);
-                return;
-            }
-
-            CloseEditor();
-            await LoadAppointments();
-        }
-        catch (HttpRequestException)
-        {
-            editorError = "No se pudo guardar la cita. Comprueba la conexión con la agenda.";
-        }
-        finally
-        {
-            isSaving = false;
-        }
-    }
-
-    private async Task DeleteAppointment()
-    {
-        if (editingId is not { } id || !await JavaScript.InvokeAsync<bool>("confirm", "¿Quieres eliminar esta cita?"))
-        {
-            return;
-        }
-
-        isSaving = true;
-        editorError = null;
-        try
-        {
-            var response = await Http.DeleteAsync($"api/appointments/{id}");
-            if (!response.IsSuccessStatusCode)
-            {
-                editorError = await ApiErrorReader.ReadAsync(response);
-                return;
-            }
-
-            CloseEditor();
-            await LoadAppointments();
-        }
-        catch (HttpRequestException)
-        {
-            editorError = "No se pudo eliminar la cita. Comprueba la conexión con la agenda.";
-        }
-        finally
-        {
-            isSaving = false;
-        }
-    }
-
-    private sealed class AppointmentForm
-    {
-        [Required(ErrorMessage = "Escribe el nombre del cliente.")]
-        [StringLength(100, ErrorMessage = "El nombre no puede superar los 100 caracteres.")]
-        public string CustomerName { get; set; } = "";
-
-        [Required(ErrorMessage = "Escribe el teléfono.")]
-        [RegularExpression(@"^(?:\d{9}|\d{12})$", ErrorMessage = "Usa 9 dígitos nacionales o 12 con prefijo internacional.")]
-        public string Phone { get; set; } = "";
-
-        [Range(1, int.MaxValue)]
-        public int WorkerId { get; set; }
-
-        [Range(1, int.MaxValue)]
-        public int ServiceId { get; set; }
-
-        public DateTime StartsAt { get; set; } = DateTime.Now;
-    }
 }

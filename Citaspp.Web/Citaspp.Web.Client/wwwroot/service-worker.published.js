@@ -46,18 +46,15 @@ async function onActivate() {
 
 async function onFetch(event) {
     const cache = await caches.open(cacheName);
-    const cached = await cache.match(event.request);
-    if (cached) {
-        return cached;
-    }
-
+    let response;
     try {
-        const response = await fetch(event.request);
-        if (response.ok && event.request.mode === "navigate") {
-            await cache.put(event.request, response.clone());
-        }
-        return response;
+        response = await fetch(event.request, { cache: "no-store" });
     } catch (error) {
+        const cached = await cache.match(event.request);
+        if (cached) {
+            return cached;
+        }
+
         if (event.request.mode === "navigate") {
             const appShell = await cache.match(baseUrl.href);
             if (appShell) {
@@ -66,4 +63,6 @@ async function onFetch(event) {
         }
         throw error;
     }
+
+    return response;
 }
