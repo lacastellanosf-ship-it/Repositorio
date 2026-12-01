@@ -1,36 +1,30 @@
-# Citas
+# CitasApp
 
-Aplicación de escritorio para Windows con agenda diaria y almacenamiento local en SQLite.
+Aplicación web multiplataforma para gestionar citas desde un navegador.
 
 ## Ejecutar
 
-Requiere el SDK de .NET 8:
-
-```powershell
-dotnet run --project Citaspp.csproj
-```
-
-La base de datos se crea en `%LOCALAPPDATA%\Citaspp\citas.db`.
-
-## Versión web en pruebas
-
-La versión web se puede ejecutar localmente con el servidor ASP.NET Core:
+Requiere el SDK de .NET 8. Desde la raíz del repositorio:
 
 ```powershell
 dotnet run --project Citaspp.Web\Citaspp.Web\Citaspp.Web.csproj --launch-profile http
 ```
 
-Abre `http://localhost:5020`. La agenda permite navegar por semanas y meses, y crear, editar o eliminar citas. La API y su documentación OpenAPI están disponibles en `/swagger`.
+Abre `http://localhost:5020`. La API y su documentación OpenAPI están disponibles en `/swagger`.
 
-Sin configurar Firebase, la agenda del navegador guarda sus datos en IndexedDB, separados por navegador y dispositivo. La API de pruebas del servidor mantiene una base SQLite en `%LOCALAPPDATA%\Citaspp\citas.db`; se puede cambiar su ruta con `CITASPP_DATABASE_PATH`.
+## Almacenamiento y despliegue
+
+La agenda permite navegar por semanas y meses, y crear, editar o eliminar citas. Firebase es obligatorio para acceder a las citas: las lecturas se solicitan directamente a Firestore, y cada modificación espera confirmación y lectura de vuelta desde el servidor. Si no hay conexión, la aplicación avisa y oculta los datos que ya no puede confirmar; no presenta la caché como agenda actual.
+
+El servidor ASP.NET Core también expone una API de pruebas con una base SQLite en `%LOCALAPPDATA%\Citaspp\citas.db`; se puede cambiar su ruta con `CITASPP_DATABASE_PATH`.
 
 ## Prueba pública en GitHub Pages
 
-El flujo de GitHub Actions publica automáticamente la versión WebAssembly estática al subir cambios a `main`. La aplicación y el código serán públicos. Sin configurar Firebase, las citas permanecen en el almacenamiento local del navegador y no se envían a GitHub.
+El flujo de GitHub Actions publica automáticamente la versión WebAssembly estática al subir cambios a `main`. La aplicación y el código serán públicos. Las citas se guardan en Firebase y no se envían a GitHub.
 
 Antes del primer despliegue, en el repositorio abre **Settings > Pages** y elige **GitHub Actions** como origen de publicación. La página estará en `https://<usuario>.github.io/<repositorio>/`.
 
-Al configurar Firebase, las citas y la configuración compartida (horario, trabajadores, servicios y festivos) se guardan en Cloud Firestore y se actualizan entre dispositivos.
+Las citas y la configuración compartida (horario, trabajadores, servicios y festivos) se guardan en Cloud Firestore y se actualizan entre dispositivos. El service worker solicita los archivos actuales de la web cuando hay conexión; conserva la caché solo como recurso técnico para poder abrir la aplicación sin red, nunca como fuente de citas.
 
 ### Activar Firebase Firestore
 

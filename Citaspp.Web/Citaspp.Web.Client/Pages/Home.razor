@@ -18,8 +18,8 @@
             <span>CITAS<span class="brand-dot">.</span></span>
         </a>
         <div class="topbar-actions">
-            <div class="topbar-status"><span class="status-dot"></span> @(Firebase.IsConfigured ? "Agenda sincronizada" : "Agenda local")</div>
-            <button type="button" class="header-action sync-button" title="@(Firebase.IsConfigured ? "Actualizar citas desde Firestore" : "Volver a cargar los datos guardados en este dispositivo")" disabled="@isRefreshing" @onclick="RefreshSchedule">
+            <div class="topbar-status"><span class="status-dot"></span> @(isRefreshing ? "Consultando Firestore..." : errorMessage is null ? "Agenda sincronizada" : "Datos no confirmados")</div>
+            <button type="button" class="header-action sync-button" title="Consultar la agenda directamente en Firestore" disabled="@isRefreshing" @onclick="RefreshSchedule">
                 <span class="sync-icon @(isRefreshing ? "syncing" : "")">↻</span>
                 <span>Actualizar</span>
             </button>
@@ -345,17 +345,24 @@
         try
         {
             await LoadScheduleData();
+            await SubscribeConfigurationAsync();
+            await SubscribeAppointmentsToWeekAsync();
             errorMessage = null;
         }
         catch (HttpRequestException)
         {
-            errorMessage = Firebase.IsConfigured
-                ? "No se pudieron actualizar las citas desde Firestore."
-                : "No se pudo actualizar la agenda local.";
+            ClearScheduleData();
+            errorMessage = "No se pudieron actualizar las citas desde Firestore.";
         }
         catch (System.Text.Json.JsonException)
         {
+            ClearScheduleData();
             errorMessage = "El servidor devolvió datos que no se pudieron interpretar.";
+        }
+        catch (JSException exception)
+        {
+            ClearScheduleData();
+            errorMessage = FirebaseClient.UserFriendlyError(exception);
         }
         finally
         {
@@ -382,6 +389,20 @@
     private async Task LoadAppointments()
     {
         appointments = await FetchAppointments();
+        RebuildScheduleIndexes();
+    }
+
+    private void ClearScheduleData()
+    {
+        appointments = [];
+        workers = [];
+        services = [];
+        holidays = [];
+        settings = null;
+        isEditorOpen = false;
+        isMoveDialogOpen = false;
+        selectionError = null;
+        ClearSelection();
         RebuildScheduleIndexes();
     }
 
@@ -418,6 +439,12 @@
         if (!Firebase.IsConfigured || !Firebase.IsAuthenticated)
         {
             return;
+        }
+
+        if (firebaseConfigurationSubscriptionId is { } currentSubscription)
+        {
+            await Firebase.UnsubscribeConfigurationAsync(currentSubscription);
+            firebaseConfigurationSubscriptionId = null;
         }
 
         firebaseCallback ??= DotNetObjectReference.Create(this);
@@ -463,6 +490,7 @@
     public Task OnFirebaseAppointmentsError(string message)
         => InvokeAsync(() =>
         {
+            ClearScheduleData();
             errorMessage = $"No se pudieron sincronizar las citas en tiempo real: {message}";
             StateHasChanged();
         });
@@ -471,6 +499,7 @@
     public Task OnFirebaseConfigurationError(string message)
         => InvokeAsync(() =>
         {
+            ClearScheduleData();
             errorMessage = $"No se pudo sincronizar la configuración: {message}";
             StateHasChanged();
         });
@@ -487,10 +516,14 @@
         }
         catch (HttpRequestException)
         {
+            appointments = [];
+            RebuildScheduleIndexes();
             errorMessage = "No se pudieron cargar las citas de esa semana.";
         }
         catch (JSException exception)
         {
+            appointments = [];
+            RebuildScheduleIndexes();
             errorMessage = FirebaseClient.UserFriendlyError(exception);
         }
     }
@@ -700,7 +733,16 @@
     private async Task HandleAppointmentSaved()
     {
         CloseEditor();
-        await LoadAppointments();
+        try
+        {
+            await LoadAppointments();
+            errorMessage = null;
+        }
+        catch (HttpRequestException)
+        {
+            ClearScheduleData();
+            errorMessage = "La cita se guardó en Firestore, pero no se pudo recargar la agenda. Pulsa Actualizar para volver a intentarlo.";
+        }
     }
 
     private async Task HandleAppointmentDeleted(int id)
@@ -710,6 +752,7 @@
             return;
         }
 
+        var deletionConfirmed = false;
         try
         {
             var response = await Http.DeleteAsync($"api/appointments/{id}");
@@ -719,12 +762,17 @@
                 return;
             }
 
+            deletionConfirmed = true;
             CloseEditor();
             await LoadAppointments();
+            errorMessage = null;
         }
         catch (HttpRequestException)
         {
-            errorMessage = "No se pudo eliminar la cita. Comprueba la conexión con la agenda.";
+            ClearScheduleData();
+            errorMessage = deletionConfirmed
+                ? "La cita se eliminó en Firestore, pero no se pudo recargar la agenda. Pulsa Actualizar para volver a intentarlo."
+                : "No se pudo confirmar la eliminación de la cita en Firestore.";
         }
         catch (JSException exception)
         {
@@ -778,6 +826,7 @@
 
         isBulkSaving = true;
         selectionError = null;
+        var moveConfirmed = false;
         try
         {
             var response = await Http.PostAsJsonAsync("api/appointments/move", new MoveAppointmentsRequest
@@ -791,19 +840,37 @@
                 return;
             }
 
+            moveConfirmed = true;
             isMoveDialogOpen = false;
             selectedDate = DateOnly.FromDateTime(moveFirstAppointmentStartsAt);
             ClearSelection();
             await LoadAppointments();
             await SubscribeAppointmentsToWeekAsync();
+            errorMessage = null;
         }
         catch (HttpRequestException)
         {
-            selectionError = "No se pudieron mover las citas seleccionadas.";
+            if (moveConfirmed)
+            {
+                ClearScheduleData();
+                errorMessage = "Las citas se guardaron en Firestore, pero no se pudo recargar la agenda. Pulsa Actualizar para volver a intentarlo.";
+            }
+            else
+            {
+                selectionError = "No se pudieron confirmar los cambios en Firestore.";
+            }
         }
         catch (JSException exception)
         {
-            selectionError = FirebaseClient.UserFriendlyError(exception);
+            if (moveConfirmed)
+            {
+                ClearScheduleData();
+                errorMessage = FirebaseClient.UserFriendlyError(exception);
+            }
+            else
+            {
+                selectionError = FirebaseClient.UserFriendlyError(exception);
+            }
         }
         finally
         {
@@ -821,6 +888,7 @@
 
         isBulkSaving = true;
         selectionError = null;
+        var deletionConfirmed = false;
         try
         {
             var response = await Http.PostAsJsonAsync("api/appointments/bulk-delete", new DeleteAppointmentsRequest
@@ -833,12 +901,34 @@
                 return;
             }
 
+            deletionConfirmed = true;
             ClearSelection();
             await LoadAppointments();
+            errorMessage = null;
         }
         catch (HttpRequestException)
         {
-            selectionError = "No se pudieron eliminar las citas seleccionadas.";
+            if (deletionConfirmed)
+            {
+                ClearScheduleData();
+                errorMessage = "Las citas se eliminaron de Firestore, pero no se pudo recargar la agenda. Pulsa Actualizar para volver a intentarlo.";
+            }
+            else
+            {
+                selectionError = "No se pudieron confirmar las eliminaciones en Firestore.";
+            }
+        }
+        catch (JSException exception)
+        {
+            if (deletionConfirmed)
+            {
+                ClearScheduleData();
+                errorMessage = FirebaseClient.UserFriendlyError(exception);
+            }
+            else
+            {
+                selectionError = FirebaseClient.UserFriendlyError(exception);
+            }
         }
         finally
         {

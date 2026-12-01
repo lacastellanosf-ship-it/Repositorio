@@ -14,6 +14,16 @@ else if (!string.IsNullOrWhiteSpace(initializationError))
         <div class="notice error-notice" role="alert">@initializationError</div>
     </main>
 }
+else if (!Firebase.IsConfigured)
+{
+    <main class="app-shell firebase-login-shell">
+        <section class="firebase-login-panel">
+            <p class="eyebrow">DATOS EN EL SERVIDOR</p>
+            <h1>Conexión no configurada</h1>
+            <p class="welcome-copy">Para evitar mostrar datos locales o desactualizados, la agenda solo funciona con Firebase configurado. No se cargarán ni guardarán citas en este dispositivo.</p>
+        </section>
+    </main>
+}
 else if (Firebase.IsConfigured && !Firebase.IsAuthenticated)
 {
     <main class="app-shell firebase-login-shell">

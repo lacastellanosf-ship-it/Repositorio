@@ -77,7 +77,7 @@ async function isAuthorized(user) {
     }
 
     const reference = firestoreSdk.doc(database, "authorizedUsers", user.uid);
-    const snapshot = await firestoreSdk.getDoc(reference);
+    const snapshot = await firestoreSdk.getDocFromServer(reference);
     return snapshot.exists();
 }
 
@@ -182,9 +182,20 @@ function toAppointment(document) {
     };
 }
 
+function appointmentMatches(actual, expected) {
+    return actual !== null &&
+        actual.customerName === expected.customerName &&
+        actual.phone === expected.phone &&
+        actual.workerId === expected.workerId &&
+        actual.serviceId === expected.serviceId &&
+        actual.durationMinutes === expected.durationMinutes &&
+        new Date(actual.startsAt).getTime() === new Date(expected.startsAt).getTime() &&
+        new Date(actual.endsAt).getTime() === new Date(expected.endsAt).getTime();
+}
+
 async function migrateLocalAppointments() {
     const migrationRef = firestoreSdk.doc(database, "metadata", "local-migration");
-    const migration = await firestoreSdk.getDoc(migrationRef);
+    const migration = await firestoreSdk.getDocFromServer(migrationRef);
     if (migration.exists()) {
         return 0;
     }
@@ -204,7 +215,7 @@ async function migrateLocalAppointments() {
 
     try {
         const eventsRef = firestoreSdk.collection(database, "eventos");
-        const existing = await firestoreSdk.getDocs(eventsRef);
+        const existing = await firestoreSdk.getDocsFromServer(eventsRef);
         let migratedCount = 0;
         let highestId = 0;
 
@@ -318,28 +329,26 @@ export async function getAppointments(startText, endText) {
         events,
         firestoreSdk.where("startsAt", ">=", start),
         firestoreSdk.where("startsAt", "<", end));
-    const snapshot = await firestoreSdk.getDocs(appointments);
+    const snapshot = await firestoreSdk.getDocsFromServer(appointments);
     return snapshot.docs.map(toAppointment).sort((first, second) =>
         first.startsAt.localeCompare(second.startsAt));
 }
 
 export async function getAllAppointments() {
     await requireUser();
-    const snapshot = await firestoreSdk.getDocs(firestoreSdk.collection(database, "eventos"));
+    const snapshot = await firestoreSdk.getDocsFromServer(firestoreSdk.collection(database, "eventos"));
     return snapshot.docs.map(toAppointment);
 }
 
 export async function getAppointment(id) {
     await requireUser();
-    const reference = firestoreSdk.doc(database, "eventos", String(id));
-    const snapshot = await firestoreSdk.getDoc(reference);
-    return snapshot.exists() ? toAppointment(snapshot) : null;
+    return await getAppointmentFromServer(id);
 }
 
 export async function getConfiguration() {
     await requireUser();
     const reference = firestoreSdk.doc(database, "configuracion", "agenda");
-    const existing = await firestoreSdk.getDoc(reference);
+    const existing = await firestoreSdk.getDocFromServer(reference);
     if (existing.exists()) {
         return configurationFrom(existing.data());
     }
@@ -403,7 +412,7 @@ export async function saveConfigurationSections(sections) {
 
 export async function getAuthorizedUids() {
     await requireAdmin();
-    const snapshot = await firestoreSdk.getDocs(
+    const snapshot = await firestoreSdk.getDocsFromServer(
         firestoreSdk.collection(database, "authorizedUsers"));
     return [...new Set([
         ...firebaseAdminUids,
@@ -423,7 +432,7 @@ export async function addAuthorizedUid(uid) {
     }
 
     const reference = firestoreSdk.doc(database, "authorizedUsers", normalizedUid);
-    if ((await firestoreSdk.getDoc(reference)).exists()) {
+    if ((await firestoreSdk.getDocFromServer(reference)).exists()) {
         throw new Error("Ese UID ya está autorizado.");
     }
 
@@ -436,7 +445,7 @@ export async function addAuthorizedUid(uid) {
 export async function createAppointment(appointment) {
     await requireUser();
     const counterRef = firestoreSdk.doc(database, "metadata", "counters");
-    return await firestoreSdk.runTransaction(database, async transaction => {
+    const id = await firestoreSdk.runTransaction(database, async transaction => {
         const counter = await transaction.get(counterRef);
         let id = Math.max(1, Number(counter.data()?.nextAppointmentId ?? 1));
         let eventRef = firestoreSdk.doc(database, "eventos", String(id));
@@ -455,17 +464,28 @@ export async function createAppointment(appointment) {
         transaction.set(eventRef, serializeAppointment(appointment, id));
         return id;
     });
+    const persisted = await getAppointmentFromServer(id);
+    if (!appointmentMatches(persisted, { ...appointment, id })) {
+        throw new Error(`Firestore no confirmó la cita ${id}.`);
+    }
+
+    return id;
 }
 
 export async function updateAppointment(appointment) {
     await requireUser();
     const reference = firestoreSdk.doc(database, "eventos", String(appointment.id));
     await firestoreSdk.updateDoc(reference, serializeAppointment(appointment));
+    const persisted = await getAppointmentFromServer(appointment.id);
+    if (!appointmentMatches(persisted, appointment)) {
+        throw new Error(`Firestore no confirmó el cambio de la cita ${appointment.id}.`);
+    }
 }
 
 export async function deleteAppointment(id) {
     await requireUser();
     await firestoreSdk.deleteDoc(firestoreSdk.doc(database, "eventos", String(id)));
+    await requireAppointmentDeletedOnServer(id);
 }
 
 export async function deleteAppointments(ids) {
@@ -477,6 +497,7 @@ export async function deleteAppointments(ids) {
         }
 
         await batch.commit();
+        await Promise.all(ids.slice(offset, offset + 450).map(requireAppointmentDeletedOnServer));
     }
 }
 
@@ -491,6 +512,24 @@ export async function saveMovedAppointments(appointments) {
         }
 
         await batch.commit();
+        await Promise.all(appointments.slice(offset, offset + 450).map(async appointment => {
+            const persisted = await getAppointmentFromServer(appointment.id);
+            if (!appointmentMatches(persisted, appointment)) {
+                throw new Error(`Firestore no confirmó el cambio de la cita ${appointment.id}.`);
+            }
+        }));
+    }
+}
+
+async function getAppointmentFromServer(id) {
+    const reference = firestoreSdk.doc(database, "eventos", String(id));
+    const snapshot = await firestoreSdk.getDocFromServer(reference);
+    return snapshot.exists() ? toAppointment(snapshot) : null;
+}
+
+async function requireAppointmentDeletedOnServer(id) {
+    if (await getAppointmentFromServer(id)) {
+        throw new Error(`Firestore no confirmó la eliminación de la cita ${id}.`);
     }
 }
 
@@ -506,7 +545,12 @@ export async function subscribeAppointments(startText, endText, dotNetReference)
     const subscriptionId = nextSubscriptionId++;
     const unsubscribe = firestoreSdk.onSnapshot(
         appointments,
+        { includeMetadataChanges: true },
         snapshot => {
+            if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) {
+                return;
+            }
+
             const values = snapshot.docs.map(toAppointment);
             dotNetReference.invokeMethodAsync("OnFirebaseAppointmentsChanged", values)
                 .catch(error => console.error("No se pudo actualizar la agenda en la interfaz.", error));
@@ -533,8 +577,11 @@ export async function subscribeConfiguration(dotNetReference) {
     const subscriptionId = nextSubscriptionId++;
     const unsubscribe = firestoreSdk.onSnapshot(
         reference,
+        { includeMetadataChanges: true },
         snapshot => {
-            if (!snapshot.exists()) {
+            if (snapshot.metadata.fromCache ||
+                snapshot.metadata.hasPendingWrites ||
+                !snapshot.exists()) {
                 return;
             }
 
