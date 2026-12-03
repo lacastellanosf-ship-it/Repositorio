@@ -35,6 +35,7 @@ else if (Firebase.IsConfigured && !Firebase.IsAuthenticated)
             <p class="eyebrow">ACCESO A LA AGENDA</p>
             <h1>Agenda sincronizada</h1>
             <p class="welcome-copy">Inicia sesión con la cuenta autorizada para consultar y actualizar las citas.</p>
+            <p class="welcome-copy">Fecha y hora del equipo: @DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss") · zona @(Firebase.DeviceTimeZoneId ?? "desconocida"). Se contrastará el reloj al iniciar sesión.</p>
             @if (!string.IsNullOrWhiteSpace(loginError))
             {
                 <div class="notice error-notice" role="alert">@loginError</div>
@@ -72,14 +73,6 @@ else if (Firebase.IsConfigured && !Firebase.IsAuthorized)
 }
 else
 {
-    @if (migratedAppointments > 0)
-    {
-        <div class="app-shell">
-            <div class="notice success-notice" role="status">
-                Se importaron @migratedAppointments cita(s) guardadas en este dispositivo.
-            </div>
-        </div>
-    }
     <Router AppAssembly="typeof(Program).Assembly">
         <Found Context="routeData">
             <RouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)" />
@@ -95,7 +88,6 @@ else
     private string password = "";
     private string? initializationError;
     private string? loginError;
-    private int migratedAppointments;
 
     protected override async Task OnInitializedAsync()
     {
@@ -118,10 +110,9 @@ else
     {
         isSigningIn = true;
         loginError = null;
-        migratedAppointments = 0;
         try
         {
-            migratedAppointments = await Firebase.SignInAsync(email.Trim(), password);
+            await Firebase.SignInAsync(email.Trim(), password);
             password = "";
         }
         catch (JSException exception)

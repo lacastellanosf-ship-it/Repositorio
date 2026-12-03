@@ -215,7 +215,7 @@ h1 span {
 
 .stats-grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.15fr) minmax(0, .7fr);
     gap: 14px;
     margin-bottom: 20px;
 }
@@ -280,6 +280,44 @@ h1 span {
 
 .stat-lime .stat-accent {
     background: #c9de17;
+}
+
+.stat-clock .stat-icon {
+    background: rgba(147, 70, 226, .12);
+    color: #b78bfa;
+}
+
+.stat-clock .stat-accent {
+    background: #9346e2;
+}
+
+.stat-clock-time {
+    display: grid;
+    gap: 4px;
+    font-style: normal;
+}
+
+.stat-clock-date {
+    color: #aeb8c7;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.stat-clock-time strong {
+    font-variant-numeric: tabular-nums;
+    font-size: 21px;
+}
+
+.stat-clients {
+    gap: 10px;
+    padding-right: 14px;
+    padding-left: 14px;
+}
+
+.stat-clients .stat-icon {
+    width: 34px;
+    height: 34px;
 }
 
 .agenda-panel {
@@ -574,6 +612,16 @@ h1 span {
 .day-track {
     overflow: hidden;
     border-left: 1px solid #252e3a;
+}
+
+.outside-hours-shade {
+    position: absolute;
+    right: 0;
+    left: 0;
+    z-index: 0;
+    border-top: 1px dashed rgba(255, 173, 82, .18);
+    background: rgba(255, 173, 82, .055);
+    pointer-events: none;
 }
 
 .empty-slot {
@@ -1090,6 +1138,13 @@ h1 span {
     color: #f1b1b1;
 }
 
+.warning-notice {
+    margin: 0 0 14px;
+    border: 1px solid rgba(255, 173, 82, .35);
+    background: rgba(255, 173, 82, .08);
+    color: #ffd39e;
+}
+
 .icon-button {
     display: grid;
     width: 31px;
@@ -1309,7 +1364,6 @@ h1 span {
 
     .appointment-card {
         padding: 6px 8px; /* Más aire para leer en pantallas pequeñas */
-        min-height: 30px;
     }
 
     /* El modal en móvil debe ser casi pantalla completa */
@@ -1381,6 +1435,7 @@ h1 span {
     }
 
     .stats-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 7px;
     }
 
@@ -1404,6 +1459,38 @@ h1 span {
 
     .stat-card strong {
         font-size: 19px;
+    }
+
+    .stat-card > div {
+        min-width: 0;
+    }
+
+    .stat-label {
+        line-height: 1.2;
+    }
+
+    .stat-clock .stat-icon {
+        display: none;
+    }
+
+    .stat-clock-date {
+        font-size: 10px;
+    }
+
+    .stat-clock-time strong {
+        font-size: 15px;
+    }
+
+    .stat-clients {
+        gap: 5px;
+        padding-right: 6px;
+        padding-left: 6px;
+    }
+
+    .stat-clients .stat-icon {
+        width: 25px;
+        height: 25px;
+        font-size: 14px;
     }
 
     .agenda-toolbar {

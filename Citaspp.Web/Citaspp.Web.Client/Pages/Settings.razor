@@ -31,7 +31,7 @@
                 ? "Horario, trabajadores, servicios y festivos compartidos entre dispositivos."
                 : "Define la jornada, el equipo, los servicios y los festivos.")</p>
         </div>
-        @if (activeTab != "access")
+        @if (activeTab != "access" && activeTab != "migration")
         {
             <button type="button" class="primary-button" disabled="@isSaving" @onclick="SaveConfiguration">
                 @(isSaving ? "Guardando..." : "Guardar configuración")
@@ -59,13 +59,14 @@
     {
         <section class="settings-panel">
             <nav class="settings-tabs" aria-label="Secciones de configuración">
-                <button type="button" class="settings-tab @(activeTab == "schedule" ? "selected" : "")" @onclick='() => activeTab = "schedule"'>Jornada</button>
-                <button type="button" class="settings-tab @(activeTab == "workers" ? "selected" : "")" @onclick='() => activeTab = "workers"'>Trabajadores</button>
-                <button type="button" class="settings-tab @(activeTab == "services" ? "selected" : "")" @onclick='() => activeTab = "services"'>Servicios</button>
-                <button type="button" class="settings-tab @(activeTab == "holidays" ? "selected" : "")" @onclick='() => activeTab = "holidays"'>Festivos</button>
+                <button type="button" class="settings-tab @(activeTab == "schedule" ? "selected" : "")" aria-pressed="@(activeTab == "schedule")" @onclick='() => activeTab = "schedule"'>Jornada</button>
+                <button type="button" class="settings-tab @(activeTab == "workers" ? "selected" : "")" aria-pressed="@(activeTab == "workers")" @onclick='() => activeTab = "workers"'>Trabajadores</button>
+                <button type="button" class="settings-tab @(activeTab == "services" ? "selected" : "")" aria-pressed="@(activeTab == "services")" @onclick='() => activeTab = "services"'>Servicios</button>
+                <button type="button" class="settings-tab @(activeTab == "holidays" ? "selected" : "")" aria-pressed="@(activeTab == "holidays")" @onclick='() => activeTab = "holidays"'>Festivos</button>
                 @if (Firebase.IsAdmin)
                 {
-                    <button type="button" class="settings-tab @(activeTab == "access" ? "selected" : "")" @onclick='() => activeTab = "access"'>Accesos</button>
+                    <button type="button" class="settings-tab @(activeTab == "access" ? "selected" : "")" aria-pressed="@(activeTab == "access")" @onclick='() => activeTab = "access"'>Accesos</button>
+                    <button type="button" class="settings-tab @(activeTab == "migration" ? "selected" : "")" aria-pressed="@(activeTab == "migration")" @onclick='() => activeTab = "migration"'>Migración local</button>
                 }
             </nav>
 
@@ -252,7 +253,65 @@
                     </div>
                 </section>
             }
-            else
+            else if (activeTab == "migration" && Firebase.IsAdmin)
+            {
+                <section class="settings-content">
+                    <div class="settings-section-heading">
+                        <h2>Importar citas de este dispositivo</h2>
+                        <p>La importación no se ejecuta al iniciar sesión. Revisa primero el estado y confirma expresamente antes de escribir en Firestore.</p>
+                    </div>
+                    <p class="helper-text">Solo se habilita si Firestore todavía no contiene citas y no hay un registro previo de migración. No se sobrescriben citas existentes.</p>
+                    <button type="button" class="outline-button" disabled="@isLoadingMigrationPreview || isRunningLocalMigration" @onclick="PreviewLocalMigration">
+                        @(isLoadingMigrationPreview ? "Revisando..." : "Revisar datos locales y Firestore")
+                    </button>
+                    @if (!string.IsNullOrWhiteSpace(migrationError))
+                    {
+                        <div class="notice error-notice" role="alert">@migrationError</div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(migrationMessage))
+                    {
+                        <div class="notice success-notice" role="status">@migrationMessage</div>
+                    }
+                    @if (migrationPreview is not null)
+                    {
+                        <div class="settings-section-heading">
+                            <h3>Resultado de la revisión</h3>
+                            <p>Citas en Firestore: @migrationPreview.CloudAppointmentCount · citas locales: @migrationPreview.LocalAppointmentCount</p>
+                        </div>
+                        @if (migrationPreview.MigrationStatus == "complete")
+                        {
+                            <div class="notice" role="status">La migración ya figura como completada. No se ha escrito ningún dato.</div>
+                        }
+                        else if (migrationPreview.MigrationStatus != "not-started")
+                        {
+                            <div class="notice" role="status">Existe un registro previo de migración (@migrationPreview.MigrationStatus). La importación se bloquea por seguridad; no se modificará Firestore.</div>
+                        }
+                        else if (migrationPreview.CloudAppointmentCount > 0)
+                        {
+                            <div class="notice" role="status">Firestore ya contiene citas. La importación local no está disponible y no se modificarán esos datos.</div>
+                        }
+                        else if (migrationPreview.LocalAppointmentCount == 0)
+                        {
+                            <div class="notice" role="status">No se encontraron citas locales para importar. No se ha escrito ningún dato.</div>
+                        }
+                        else if (migrationPreview.CanMigrate)
+                        {
+                            <p>Al confirmar, se importarán @migrationPreview.LocalAppointmentCount citas y se actualizarán el contador y el registro de migración. La escritura se hará como una única operación atómica.</p>
+                            <label class="workday-option">
+                                <input type="checkbox" @bind="confirmLocalMigration" />
+                                <span>Confirmo importar estas citas locales a Firestore.</span>
+                            </label>
+                            <button type="button"
+                                    class="primary-button"
+                                    disabled="@(!confirmLocalMigration || isRunningLocalMigration)"
+                                    @onclick="ImportLocalAppointments">
+                                @(isRunningLocalMigration ? "Importando..." : "Confirmar importación en Firestore")
+                            </button>
+                        }
+                    }
+                </section>
+            }
+            else if (activeTab == "access" && Firebase.IsAdmin)
             {
                 <section class="settings-content">
                     <div class="settings-section-heading">
@@ -286,7 +345,7 @@
                 </section>
             }
 
-            @if (activeTab != "access")
+            @if (activeTab != "access" && activeTab != "migration")
             {
                 <footer class="settings-footer">
                     <span>Los cambios se aplican al guardar.</span>
@@ -328,8 +387,8 @@
     ];
 
     private string activeTab = "schedule";
-    private DateTime startTime = DateTime.Today.AddHours(9);
-    private DateTime endTime = DateTime.Today.AddHours(17);
+    private DateTime startTime = BusinessTimeZone.Today.ToDateTime(TimeOnly.MinValue).AddHours(9);
+    private DateTime endTime = BusinessTimeZone.Today.ToDateTime(TimeOnly.MinValue).AddHours(17);
     private int workerCount = 1;
     private string[] selectedDays = [];
     private List<WorkerEditModel> workerSettings = [];
@@ -348,6 +407,12 @@
     private List<string> authorizedUids = [];
     private string? accessError;
     private bool isAddingUid;
+    private FirebaseClient.LocalMigrationPreview? migrationPreview;
+    private bool isLoadingMigrationPreview;
+    private bool isRunningLocalMigration;
+    private bool confirmLocalMigration;
+    private string? migrationError;
+    private string? migrationMessage;
 
     protected override async Task OnInitializedAsync()
     {
@@ -385,8 +450,9 @@
         var savedServices = await Http.GetFromJsonAsync<ServiceResponse[]>("api/services") ?? [];
         var savedHolidays = await Http.GetFromJsonAsync<HolidayResponse[]>("api/holidays") ?? [];
 
-        startTime = DateTime.Today.Add(savedSettings.StartTime.ToTimeSpan());
-        endTime = DateTime.Today.Add(savedSettings.EndTime.ToTimeSpan());
+        var today = BusinessTimeZone.Today.ToDateTime(TimeOnly.MinValue);
+        startTime = today.Add(savedSettings.StartTime.ToTimeSpan());
+        endTime = today.Add(savedSettings.EndTime.ToTimeSpan());
         workerCount = savedSettings.WorkerCount;
         selectedDays = savedSettings.WorkDays;
         workerSettings = savedWorkers
@@ -397,7 +463,7 @@
             .ToList();
         holidaySettings = savedHolidays
             .Select(holiday => new HolidayEditModel(
-                DateOnly.FromDateTime(holiday.Date.LocalDateTime),
+                DateOnly.FromDateTime(BusinessTimeZone.ToLocalDateTime(holiday.Date)),
                 holiday.Name))
             .ToList();
         originalServiceIds = savedServices.Select(service => service.Id).ToHashSet();
@@ -438,7 +504,7 @@
         => serviceSettings.Add(new ServiceEditModel(null, string.Empty, 30));
 
     private void AddHoliday()
-        => holidaySettings.Add(new HolidayEditModel(DateOnly.FromDateTime(DateTime.Today), string.Empty));
+        => holidaySettings.Add(new HolidayEditModel(BusinessTimeZone.Today, string.Empty));
 
     private bool IsHolidayYearSelected(int year)
     {
@@ -756,6 +822,72 @@
         {
             isSaving = false;
         }
+    }
+
+    private async Task PreviewLocalMigration()
+    {
+        migrationError = null;
+        migrationMessage = null;
+        migrationPreview = null;
+        confirmLocalMigration = false;
+        isLoadingMigrationPreview = true;
+        try
+        {
+            migrationPreview = await Firebase.GetLocalMigrationPreviewAsync();
+        }
+        catch (JSException exception)
+        {
+            migrationError = MigrationErrorMessage(exception);
+        }
+        finally
+        {
+            isLoadingMigrationPreview = false;
+        }
+    }
+
+    private async Task ImportLocalAppointments()
+    {
+        if (!Firebase.IsAdmin || migrationPreview is not { CanMigrate: true } || !confirmLocalMigration)
+        {
+            return;
+        }
+
+        migrationError = null;
+        migrationMessage = null;
+        isRunningLocalMigration = true;
+        try
+        {
+            var importedCount = await Firebase.ImportLocalAppointmentsAsync(migrationPreview.LocalAppointmentCount);
+            migrationMessage = $"Se importaron {importedCount} cita(s) en Firestore.";
+            confirmLocalMigration = false;
+            migrationPreview = await Firebase.GetLocalMigrationPreviewAsync();
+        }
+        catch (JSException exception)
+        {
+            migrationError = MigrationErrorMessage(exception);
+            migrationPreview = null;
+            confirmLocalMigration = false;
+        }
+        finally
+        {
+            isRunningLocalMigration = false;
+        }
+    }
+
+    private static string MigrationErrorMessage(JSException exception)
+    {
+        var message = exception.Message;
+        if (message.Contains("No se ha escrito ningún dato", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("vuelve a revisar", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("datos locales cambiaron", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("límite seguro", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("identificadores no válidos", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("formato válido", StringComparison.OrdinalIgnoreCase))
+        {
+            return message;
+        }
+
+        return FirebaseClient.UserFriendlyError(exception);
     }
 
     private async Task AddAuthorizedUid()

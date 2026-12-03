@@ -493,7 +493,9 @@ public sealed class AppointmentRepository
             throw new ArgumentException("No se pueden reservar citas en un día festivo.");
         }
 
-        if (start.TimeOfDay < settings.StartTime || end.TimeOfDay > settings.EndTime)
+        if (start.TimeOfDay < settings.StartTime ||
+            end.Date != start.Date ||
+            end.TimeOfDay > settings.EndTime)
         {
             throw new ArgumentException("La cita queda fuera del horario de trabajo.");
         }

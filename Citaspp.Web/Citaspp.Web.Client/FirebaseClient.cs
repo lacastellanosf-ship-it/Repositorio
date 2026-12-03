@@ -13,6 +13,7 @@ public sealed class FirebaseClient(IJSRuntime jsRuntime) : IAsyncDisposable
     public bool IsAuthorized { get; private set; }
     public bool IsAdmin { get; private set; }
     public string? UserEmail { get; private set; }
+    public string? DeviceTimeZoneId { get; private set; }
     public event Action? StateChanged;
 
     public async Task InitializeAsync()
@@ -23,10 +24,11 @@ public sealed class FirebaseClient(IJSRuntime jsRuntime) : IAsyncDisposable
         IsAuthorized = result.Authorized;
         IsAdmin = result.IsAdmin;
         UserEmail = result.Email;
+        DeviceTimeZoneId = result.DeviceTimeZoneId;
         StateChanged?.Invoke();
     }
 
-    public async Task<int> SignInAsync(string email, string password)
+    public async Task SignInAsync(string email, string password)
     {
         var result = await (await GetModuleAsync())
             .InvokeAsync<FirebaseSignInResult>("signIn", email, password);
@@ -34,8 +36,8 @@ public sealed class FirebaseClient(IJSRuntime jsRuntime) : IAsyncDisposable
         IsAuthorized = result.Authorized;
         IsAdmin = result.IsAdmin;
         UserEmail = result.Email;
+        DeviceTimeZoneId = result.DeviceTimeZoneId;
         StateChanged?.Invoke();
-        return result.MigratedAppointments;
     }
 
     public async Task SignOutAsync()
@@ -46,6 +48,11 @@ public sealed class FirebaseClient(IJSRuntime jsRuntime) : IAsyncDisposable
         IsAdmin = false;
         UserEmail = null;
         StateChanged?.Invoke();
+    }
+
+    public async Task ValidateDeviceClockAsync()
+    {
+        DeviceTimeZoneId = await (await GetModuleAsync()).InvokeAsync<string>("validateDeviceClock");
     }
 
     public async Task<AppointmentResponse[]> GetAppointmentsAsync(DateTimeOffset start, DateTimeOffset end)
@@ -71,6 +78,12 @@ public sealed class FirebaseClient(IJSRuntime jsRuntime) : IAsyncDisposable
 
     public async Task AddAuthorizedUidAsync(string uid)
         => await (await GetModuleAsync()).InvokeVoidAsync("addAuthorizedUid", uid);
+
+    public async Task<LocalMigrationPreview> GetLocalMigrationPreviewAsync()
+        => await (await GetModuleAsync()).InvokeAsync<LocalMigrationPreview>("getLocalMigrationPreview");
+
+    public async Task<int> ImportLocalAppointmentsAsync(int expectedLocalCount)
+        => await (await GetModuleAsync()).InvokeAsync<int>("importLocalAppointments", expectedLocalCount);
 
     public async Task<int> CreateAppointmentAsync(AppointmentResponse appointment)
         => await (await GetModuleAsync()).InvokeAsync<int>("createAppointment", appointment);
@@ -111,6 +124,11 @@ public sealed class FirebaseClient(IJSRuntime jsRuntime) : IAsyncDisposable
     public static string UserFriendlyError(Exception exception)
     {
         var message = exception.Message;
+        if (message.Contains("DEVICE_CLOCK_OUT_OF_SYNC", StringComparison.Ordinal))
+        {
+            return "La fecha y hora del equipo difieren más de 5 minutos del reloj de Firebase. Corrige la fecha, la hora y la zona horaria del dispositivo y vuelve a intentarlo.";
+        }
+
         if (message.Contains("auth/invalid-credential", StringComparison.OrdinalIgnoreCase) ||
             message.Contains("auth/wrong-password", StringComparison.OrdinalIgnoreCase) ||
             message.Contains("auth/user-not-found", StringComparison.OrdinalIgnoreCase))
@@ -156,10 +174,16 @@ public sealed class FirebaseClient(IJSRuntime jsRuntime) : IAsyncDisposable
         bool Authenticated,
         bool Authorized,
         string? Email,
-        bool IsAdmin);
+        bool IsAdmin,
+        string? DeviceTimeZoneId);
     public sealed record FirebaseSignInResult(
         string? Email,
-        int MigratedAppointments,
         bool IsAdmin,
-        bool Authorized);
+        bool Authorized,
+        string? DeviceTimeZoneId);
+    public sealed record LocalMigrationPreview(
+        string MigrationStatus,
+        int CloudAppointmentCount,
+        int LocalAppointmentCount,
+        bool CanMigrate);
 }

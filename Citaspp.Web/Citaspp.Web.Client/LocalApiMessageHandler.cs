@@ -32,6 +32,11 @@ internal sealed class LocalApiMessageHandler(
             var state = await LoadStateAsync(cancellationToken);
             try
             {
+                if (firebaseClient.IsConfigured && firebaseClient.IsAuthenticated)
+                {
+                    await firebaseClient.ValidateDeviceClockAsync();
+                }
+
                 var configurationSection = GetConfigurationSection(request);
                 if (firebaseClient.IsConfigured && firebaseClient.IsAuthenticated)
                 {
@@ -409,7 +414,7 @@ internal sealed class LocalApiMessageHandler(
                 ["holidays"] = state.Holidays
                     .OrderBy(holiday => holiday.Date)
                     .Select(holiday => new SharedHolidayResponse(
-                        DateOnly.FromDateTime(holiday.Date.LocalDateTime),
+                        DateOnly.FromDateTime(BusinessTimeZone.ToLocalDateTime(holiday.Date)),
                         holiday.Name))
                     .ToArray()
             },
@@ -633,7 +638,7 @@ internal sealed class LocalApiMessageHandler(
             return new RouteResult((int)HttpStatusCode.NotFound);
         }
 
-        var index = state.Holidays.FindIndex(holiday => DateOnly.FromDateTime(holiday.Date.LocalDateTime) == date);
+        var index = state.Holidays.FindIndex(holiday => DateOnly.FromDateTime(BusinessTimeZone.ToLocalDateTime(holiday.Date)) == date);
         if (request.Method == HttpMethod.Put)
         {
             var body = await ReadBodyAsync<SaveHolidayRequest>(request, cancellationToken);
@@ -696,14 +701,14 @@ internal sealed class LocalApiMessageHandler(
 
         if (appointmentId is null)
         {
-            var appointmentLocalStart = startsAt.LocalDateTime;
-            var now = DateTime.Now;
+            var appointmentLocalStart = BusinessTimeZone.ToLocalDateTime(startsAt);
+            var now = BusinessTimeZone.LocalNow;
             if (appointmentLocalStart.Date < now.Date)
             {
                 throw new LocalApiException((int)HttpStatusCode.BadRequest, "No se pueden crear citas en días pasados.");
             }
 
-            if (appointmentLocalStart.Date == now.Date && startsAt <= DateTimeOffset.Now)
+            if (appointmentLocalStart.Date == now.Date && startsAt <= DateTimeOffset.UtcNow)
             {
                 throw new LocalApiException((int)HttpStatusCode.BadRequest, "No se pueden crear citas en una hora que ya ha pasado.");
             }
@@ -717,10 +722,10 @@ internal sealed class LocalApiMessageHandler(
         var service = state.Services.FirstOrDefault(candidate => candidate.Id == serviceId)
             ?? throw new LocalApiException((int)HttpStatusCode.BadRequest, "El servicio seleccionado ya no está disponible.");
         var end = startsAt.AddMinutes(service.DurationMinutes);
-        var localStart = startsAt.LocalDateTime;
+        var localStart = BusinessTimeZone.ToLocalDateTime(startsAt);
         var isWeekend = localStart.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
         var isHoliday = state.Holidays.Any(holiday =>
-            DateOnly.FromDateTime(holiday.Date.LocalDateTime) == DateOnly.FromDateTime(localStart));
+            DateOnly.FromDateTime(BusinessTimeZone.ToLocalDateTime(holiday.Date)) == DateOnly.FromDateTime(localStart));
         var workDays = state.Settings.WorkDays
             .Select(day => Enum.Parse<DayOfWeek>(day, true))
             .ToHashSet();
@@ -730,8 +735,9 @@ internal sealed class LocalApiMessageHandler(
             throw new LocalApiException((int)HttpStatusCode.BadRequest, "Ese día no está configurado como jornada laboral.");
         }
 
-        var localEnd = end.LocalDateTime;
+        var localEnd = BusinessTimeZone.ToLocalDateTime(end);
         if (TimeOnly.FromDateTime(localStart) < state.Settings.StartTime ||
+            localEnd.Date != localStart.Date ||
             TimeOnly.FromDateTime(localEnd) > state.Settings.EndTime)
         {
             throw new LocalApiException((int)HttpStatusCode.BadRequest, "La cita queda fuera del horario de trabajo.");
@@ -792,7 +798,7 @@ internal sealed class LocalApiMessageHandler(
         }
 
         var target = request.FirstAppointmentStartsAt;
-        var localTarget = target.LocalDateTime;
+        var localTarget = BusinessTimeZone.ToLocalDateTime(target);
         if (localTarget.Second != 0 || localTarget.Millisecond != 0 || localTarget.Minute % 15 != 0)
         {
             throw new LocalApiException((int)HttpStatusCode.BadRequest, "Las citas deben comenzar en una franja de 15 minutos.");
@@ -810,13 +816,13 @@ internal sealed class LocalApiMessageHandler(
             .Select(day => Enum.Parse<DayOfWeek>(day, true))
             .ToHashSet();
         var holidays = state.Holidays
-            .Select(holiday => DateOnly.FromDateTime(holiday.Date.LocalDateTime))
+            .Select(holiday => DateOnly.FromDateTime(BusinessTimeZone.ToLocalDateTime(holiday.Date)))
             .ToHashSet();
 
         foreach (var appointment in moved)
         {
-            var start = appointment.StartsAt.LocalDateTime;
-            var end = appointment.EndsAt.LocalDateTime;
+            var start = BusinessTimeZone.ToLocalDateTime(appointment.StartsAt);
+            var end = BusinessTimeZone.ToLocalDateTime(appointment.EndsAt);
             var isWeekend = start.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
             var isHoliday = holidays.Contains(DateOnly.FromDateTime(start));
             if (!workDays.Contains(start.DayOfWeek) && !isWeekend && !isHoliday)
@@ -827,6 +833,7 @@ internal sealed class LocalApiMessageHandler(
             }
 
             if (TimeOnly.FromDateTime(start) < state.Settings.StartTime ||
+                end.Date != start.Date ||
                 TimeOnly.FromDateTime(end) > state.Settings.EndTime)
             {
                 throw new LocalApiException((int)HttpStatusCode.BadRequest, "El nuevo horario queda fuera de la jornada laboral.");
@@ -987,8 +994,7 @@ internal sealed class LocalApiMessageHandler(
 
     private static DateTimeOffset ToLocalDateOffset(DateOnly date)
     {
-        var localDate = DateTime.SpecifyKind(date.ToDateTime(TimeOnly.MinValue), DateTimeKind.Local);
-        return new DateTimeOffset(localDate);
+        return BusinessTimeZone.FromLocalDateTime(date.ToDateTime(TimeOnly.MinValue));
     }
 
     private static HttpResponseMessage CreateResponse(HttpRequestMessage request, RouteResult result)

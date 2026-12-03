@@ -99,7 +99,17 @@
         error = null;
         try
         {
-            var startsAt = new DateTimeOffset(DateTime.SpecifyKind(Form.StartsAt, DateTimeKind.Local));
+            DateTimeOffset startsAt;
+            try
+            {
+                startsAt = BusinessTimeZone.FromLocalDateTime(Form.StartsAt);
+            }
+            catch (ArgumentException)
+            {
+                error = "La hora seleccionada no existe en la zona horaria del negocio por el cambio al horario de verano.";
+                return;
+            }
+
             HttpResponseMessage response;
             
             if (Id is { } id)
@@ -166,6 +176,6 @@
         [Range(1, int.MaxValue)]
         public int ServiceId { get; set; }
 
-        public DateTime StartsAt { get; set; } = DateTime.Now;
+        public DateTime StartsAt { get; set; } = BusinessTimeZone.LocalNow;
     }
 }

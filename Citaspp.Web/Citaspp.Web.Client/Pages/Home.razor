@@ -65,12 +65,30 @@
                 <div><span class="stat-label">CITAS ESTA SEMANA</span><strong>@appointments.Length</strong></div>
                 <span class="stat-accent"></span>
             </article>
-            <article class="stat-card stat-lime">
+            <article class="stat-card stat-clock">
+                <span class="stat-icon" aria-hidden="true">◴</span>
+                <div>
+                    <span class="stat-label">HORA DEL EQUIPO</span>
+                    <time class="stat-clock-time" datetime="@deviceNow.ToString("O", CultureInfo.InvariantCulture)">
+                        <span class="stat-clock-date">@deviceNow.ToString("dd MMM yyyy", SpanishCulture)</span>
+                        <strong>@deviceNow.ToString("HH:mm:ss", CultureInfo.InvariantCulture)</strong>
+                    </time>
+                </div>
+                <span class="stat-accent"></span>
+            </article>
+            <article class="stat-card stat-lime stat-clients">
                 <span class="stat-icon">◎</span>
                 <div><span class="stat-label">CLIENTES</span><strong>@appointments.Select(item => item.Phone).Distinct().Count()</strong></div>
                 <span class="stat-accent"></span>
             </article>
         </section>
+
+        @if (OutOfHoursAppointmentCount > 0)
+        {
+            <div class="notice warning-notice" role="status">
+                <span>Hay @OutOfHoursAppointmentCount cita(s) fuera del horario configurado. La zona de la agenda es @BusinessTimeZone.Id.</span>
+            </div>
+        }
 
         <section class="agenda-panel">
             <div class="agenda-toolbar">
@@ -130,7 +148,7 @@
                         <div class="time-track" style="height:@(ScheduleHeight)px">
                             @foreach (var time in TimeLabels)
                             {
-                                <span class="time-label" style="top:@(TimeOffset(time) + 15 * PixelsPerMinute)px">@time.ToString("HH:mm")</span>
+                                <span class="time-label" style="top:@(TimeOffset(time) + 15 * PixelsPerMinute)px">@FormatTimeLabel(time)</span>
                             }
                         </div>
                     </div>
@@ -141,7 +159,7 @@
                         var isWeekend = day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
                         var isSpecialDay = holiday is not null || isWeekend;
                         <section class="day-column @(!isWorkingDay ? "day-off" : "") @(isSpecialDay ? "day-special" : "")">
-                            <header class="day-heading @(day == DateOnly.FromDateTime(DateTime.Today) ? "today" : "")">
+                            <header class="day-heading @(day == BusinessTimeZone.Today ? "today" : "")">
                                 <span>@day.ToString("ddd", SpanishCulture).ToUpperInvariant()</span>
                                 <strong>@day.Day</strong>
                                 @if (holiday is not null)
@@ -154,6 +172,14 @@
                                 }
                             </header>
                             <div class="day-track" style="height:@(ScheduleHeight)px" aria-label="@day.ToString("dddd d MMMM", SpanishCulture)">
+                                @if (ScheduleStartMinute < settings.StartTime.ToTimeSpan().TotalMinutes)
+                                {
+                                    <div class="outside-hours-shade" style="top:0;height:@(TimeOffset(settings.StartTime))px"></div>
+                                }
+                                @if (ScheduleEndMinute > settings.EndTime.ToTimeSpan().TotalMinutes)
+                                {
+                                    <div class="outside-hours-shade" style="top:@(TimeOffset(settings.EndTime))px;height:@(ScheduleHeight - TimeOffset(settings.EndTime))px"></div>
+                                }
                                 @foreach (var worker in workers)
                                 {
                                     @foreach (var time in SlotTimes)
@@ -172,13 +198,13 @@
                                     <button type="button"
                                             class="appointment-card @(appointment.DurationMinutes <= 15 ? "compact" : "") @(selectedAppointmentIds.Contains(appointment.Id) ? "selected" : "")"
                                             style="@AppointmentStyle(appointment)"
-                                            title="@($"{appointment.CustomerName} · {appointment.StartsAt.LocalDateTime:HH:mm} · {appointment.ServiceName}")"
+                                            title="@($"{appointment.CustomerName} · {BusinessTimeZone.ToLocalDateTime(appointment.StartsAt):HH:mm} · {appointment.ServiceName}")"
                                             aria-pressed="@selectedAppointmentIds.Contains(appointment.Id)"
                                             @onclick="args => HandleAppointmentClick(appointment, args)">
                                         <strong>@appointment.CustomerName</strong>
                                         @if (appointment.DurationMinutes > 15)
                                         {
-                                            <span>@appointment.StartsAt.LocalDateTime.ToString("HH:mm") · @WorkerName(appointment.WorkerId)</span>
+                                            <span>@BusinessTimeZone.ToLocalDateTime(appointment.StartsAt).ToString("HH:mm") · @WorkerName(appointment.WorkerId)</span>
                                         }
                                     </button>
                                 }
@@ -244,8 +270,9 @@
 @code {
     private static readonly CultureInfo SpanishCulture = CultureInfo.GetCultureInfo("es-ES");
     private const double PixelsPerMinute = 1.6;
-    private readonly DateOnly today = DateOnly.FromDateTime(DateTime.Today);
-    private DateOnly selectedDate = DateOnly.FromDateTime(DateTime.Today);
+    private readonly DateOnly today = BusinessTimeZone.Today;
+    private DateTime deviceNow = DateTime.Now;
+    private DateOnly selectedDate = BusinessTimeZone.Today;
     private AppointmentResponse[] appointments = [];
     private WorkerResponse[] workers = [];
     private ServiceResponse[] services = [];
@@ -258,7 +285,7 @@
     private bool isEditorOpen;
     private bool isMoveDialogOpen;
     private bool isBulkSaving;
-    private DateTime moveFirstAppointmentStartsAt = DateTime.Today.AddHours(9);
+    private DateTime moveFirstAppointmentStartsAt = BusinessTimeZone.Today.ToDateTime(TimeOnly.MinValue).AddHours(9);
     private HashSet<int> selectedAppointmentIds = [];
     private string? errorMessage;
     private string? editorWarning;
@@ -267,19 +294,56 @@
     private Dictionary<int, int> workerIndexes = [];
     private Dictionary<int, string> workerNames = [];
     private Dictionary<int, string> workerColors = [];
+    private Dictionary<int, AppointmentPlacement> appointmentPlacements = [];
 
     private DotNetObjectReference<Home>? firebaseCallback;
     private int? firebaseSubscriptionId;
     private int? firebaseConfigurationSubscriptionId;
+    private CancellationTokenSource? deviceClockCancellation;
+    private Task? deviceClockTask;
 
     private DateOnly WeekStart => selectedDate.AddDays(-(((int)selectedDate.DayOfWeek + 6) % 7));
     private DateOnly[] WeekDays => Enumerable.Range(0, 7).Select(offset => WeekStart.AddDays(offset)).ToArray();
     private string WeekTitle => $"{WeekStart.ToString("d MMM", SpanishCulture)} – {WeekStart.AddDays(6).ToString("d MMM yyyy", SpanishCulture)}";
-    private double ScheduleHeight => settings is null ? 0 : (settings.EndTime.ToTimeSpan() - settings.StartTime.ToTimeSpan()).TotalMinutes * PixelsPerMinute;
-    private IEnumerable<TimeOnly> TimeLabels => settings is null
+    private int ScheduleStartMinute => settings is null
+        ? 0
+        : (int)Math.Floor(Math.Min(
+            settings.StartTime.ToTimeSpan().TotalMinutes,
+            appointments.Select(appointment => BusinessTimeZone.ToLocalDateTime(appointment.StartsAt).TimeOfDay.TotalMinutes)
+                .DefaultIfEmpty(settings.StartTime.ToTimeSpan().TotalMinutes)
+                .Min()) / 30) * 30;
+    private int ScheduleEndMinute => settings is null
+        ? 0
+        : (int)Math.Ceiling(Math.Max(
+            settings.EndTime.ToTimeSpan().TotalMinutes,
+            appointments.Select(appointment =>
+                    BusinessTimeZone.ToLocalDateTime(appointment.StartsAt).TimeOfDay.TotalMinutes + Math.Max(15, appointment.DurationMinutes))
+                .DefaultIfEmpty(settings.EndTime.ToTimeSpan().TotalMinutes)
+                .Max()) / 30) * 30;
+    private double ScheduleHeight => settings is null ? 0 : (ScheduleEndMinute - ScheduleStartMinute) * PixelsPerMinute;
+    private int OutOfHoursAppointmentCount
+    {
+        get
+        {
+            if (settings is null)
+            {
+                return 0;
+            }
+
+            var openingMinute = settings.StartTime.ToTimeSpan().TotalMinutes;
+            var closingMinute = settings.EndTime.ToTimeSpan().TotalMinutes;
+            return appointments.Count(appointment =>
+            {
+                var startMinute = BusinessTimeZone.ToLocalDateTime(appointment.StartsAt).TimeOfDay.TotalMinutes;
+                var endMinute = startMinute + Math.Max(15, appointment.DurationMinutes);
+                return startMinute < openingMinute || endMinute > closingMinute;
+            });
+        }
+    }
+    private IEnumerable<int> TimeLabels => settings is null
         ? []
-        : Enumerable.Range(0, (int)Math.Ceiling((settings.EndTime.ToTimeSpan() - settings.StartTime.ToTimeSpan()).TotalMinutes / 30))
-            .Select(index => settings.StartTime.AddMinutes(index * 30));
+        : Enumerable.Range(0, (int)Math.Ceiling((ScheduleEndMinute - ScheduleStartMinute) / 30d))
+            .Select(index => ScheduleStartMinute + index * 30);
     private TimeOnly[] SlotTimes => settings is null
         ? []
         : Enumerable.Range(0, (int)((settings.EndTime.ToTimeSpan() - settings.StartTime.ToTimeSpan()).TotalMinutes / 15))
@@ -288,6 +352,9 @@
 
     protected override async Task OnInitializedAsync()
     {
+        deviceClockCancellation = new CancellationTokenSource();
+        deviceClockTask = UpdateDeviceClockAsync(deviceClockCancellation.Token);
+
         try
         {
             await LoadScheduleData();
@@ -326,6 +393,13 @@
 
     public async ValueTask DisposeAsync()
     {
+        deviceClockCancellation?.Cancel();
+        if (deviceClockTask is not null)
+        {
+            await deviceClockTask;
+        }
+        deviceClockCancellation?.Dispose();
+
         if (firebaseSubscriptionId is { } subscriptionId)
         {
             await Firebase.UnsubscribeAppointmentsAsync(subscriptionId);
@@ -337,6 +411,25 @@
         }
 
         firebaseCallback?.Dispose();
+    }
+
+    private async Task UpdateDeviceClockAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                await InvokeAsync(() =>
+                {
+                    deviceNow = DateTime.Now;
+                    StateHasChanged();
+                });
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
     }
 
     private async Task RefreshSchedule()
@@ -408,10 +501,8 @@
 
     private async Task<AppointmentResponse[]> FetchAppointments()
     {
-        var startDateTime = DateTime.SpecifyKind(WeekStart.ToDateTime(TimeOnly.MinValue), DateTimeKind.Local);
-        var endDateTime = DateTime.SpecifyKind(WeekStart.AddDays(7).ToDateTime(TimeOnly.MinValue), DateTimeKind.Local);
-        var start = Uri.EscapeDataString(new DateTimeOffset(startDateTime).ToString("O", CultureInfo.InvariantCulture));
-        var end = Uri.EscapeDataString(new DateTimeOffset(endDateTime).ToString("O", CultureInfo.InvariantCulture));
+        var start = Uri.EscapeDataString(BusinessTimeZone.FromLocalDateTime(WeekStart.ToDateTime(TimeOnly.MinValue)).ToString("O", CultureInfo.InvariantCulture));
+        var end = Uri.EscapeDataString(BusinessTimeZone.FromLocalDateTime(WeekStart.AddDays(7).ToDateTime(TimeOnly.MinValue)).ToString("O", CultureInfo.InvariantCulture));
         return await Http.GetFromJsonAsync<AppointmentResponse[]>($"api/appointments?start={start}&end={end}") ?? [];
     }
 
@@ -429,8 +520,8 @@
         }
 
         firebaseCallback ??= DotNetObjectReference.Create(this);
-        var start = new DateTimeOffset(DateTime.SpecifyKind(WeekStart.ToDateTime(TimeOnly.MinValue), DateTimeKind.Local));
-        var end = new DateTimeOffset(DateTime.SpecifyKind(WeekStart.AddDays(7).ToDateTime(TimeOnly.MinValue), DateTimeKind.Local));
+        var start = BusinessTimeZone.FromLocalDateTime(WeekStart.ToDateTime(TimeOnly.MinValue));
+        var end = BusinessTimeZone.FromLocalDateTime(WeekStart.AddDays(7).ToDateTime(TimeOnly.MinValue));
         firebaseSubscriptionId = await Firebase.SubscribeAppointmentsAsync(start, end, firebaseCallback);
     }
 
@@ -476,9 +567,7 @@
             services = configuration.Services;
             holidays = configuration.Holidays
                 .Select(holiday => new HolidayResponse(
-                    new DateTimeOffset(DateTime.SpecifyKind(
-                        holiday.Date.ToDateTime(TimeOnly.MinValue),
-                        DateTimeKind.Local)),
+                    BusinessTimeZone.FromLocalDateTime(holiday.Date.ToDateTime(TimeOnly.MinValue)),
                     holiday.Name))
                 .ToArray();
             appointments = appointments.Select(WithCurrentServiceName).ToArray();
@@ -559,15 +648,98 @@
         workerNames = workers.ToDictionary(worker => worker.Id, worker => worker.Name);
         workerColors = workers.ToDictionary(worker => worker.Id, worker => worker.Color);
         appointmentsByDay = appointments
-            .GroupBy(appointment => DateOnly.FromDateTime(appointment.StartsAt.LocalDateTime))
+            .GroupBy(appointment => DateOnly.FromDateTime(BusinessTimeZone.ToLocalDateTime(appointment.StartsAt)))
             .ToDictionary(group => group.Key, group => group.ToArray());
+        appointmentPlacements = BuildAppointmentPlacements(appointments);
+    }
+
+    private static Dictionary<int, AppointmentPlacement> BuildAppointmentPlacements(
+        IEnumerable<AppointmentResponse> source)
+    {
+        var placements = new Dictionary<int, AppointmentPlacement>();
+        var dayWorkerGroups = source.GroupBy(appointment => (
+            Day: DateOnly.FromDateTime(BusinessTimeZone.ToLocalDateTime(appointment.StartsAt)),
+            appointment.WorkerId));
+
+        foreach (var group in dayWorkerGroups)
+        {
+            var ordered = group
+                .OrderBy(appointment => BusinessTimeZone.ToLocalDateTime(appointment.StartsAt))
+                .ThenBy(appointment => appointment.Id)
+                .ToArray();
+            var cluster = new List<AppointmentResponse>();
+            var clusterEnd = DateTime.MinValue;
+
+            foreach (var appointment in ordered)
+            {
+                var start = BusinessTimeZone.ToLocalDateTime(appointment.StartsAt);
+                var end = start.AddMinutes(Math.Max(15, appointment.DurationMinutes));
+                if (cluster.Count > 0 && start >= clusterEnd)
+                {
+                    PlaceAppointmentCluster(cluster, placements);
+                    cluster.Clear();
+                    clusterEnd = DateTime.MinValue;
+                }
+
+                cluster.Add(appointment);
+                clusterEnd = end > clusterEnd ? end : clusterEnd;
+            }
+
+            PlaceAppointmentCluster(cluster, placements);
+        }
+
+        return placements;
+    }
+
+    private static void PlaceAppointmentCluster(
+        IReadOnlyList<AppointmentResponse> cluster,
+        IDictionary<int, AppointmentPlacement> placements)
+    {
+        if (cluster.Count == 0)
+        {
+            return;
+        }
+
+        var laneEndTimes = new List<DateTime>();
+        var assignments = new List<(int AppointmentId, int Lane)>();
+
+        foreach (var appointment in cluster)
+        {
+            var start = BusinessTimeZone.ToLocalDateTime(appointment.StartsAt);
+            var end = start.AddMinutes(Math.Max(15, appointment.DurationMinutes));
+            var lane = laneEndTimes.FindIndex(laneEnd => laneEnd <= start);
+            if (lane < 0)
+            {
+                lane = laneEndTimes.Count;
+                laneEndTimes.Add(end);
+            }
+            else
+            {
+                laneEndTimes[lane] = end;
+            }
+
+            assignments.Add((appointment.Id, lane));
+        }
+
+        foreach (var assignment in assignments)
+        {
+            placements[assignment.AppointmentId] = new AppointmentPlacement(
+                assignment.Lane,
+                laneEndTimes.Count);
+        }
     }
 
     private HolidayResponse? FindHoliday(DateOnly day)
-        => holidays.FirstOrDefault(holiday => DateOnly.FromDateTime(holiday.Date.LocalDateTime) == day);
+        => holidays.FirstOrDefault(holiday => DateOnly.FromDateTime(BusinessTimeZone.ToLocalDateTime(holiday.Date)) == day);
 
     private double TimeOffset(TimeOnly time)
-        => (time.ToTimeSpan() - settings!.StartTime.ToTimeSpan()).TotalMinutes * PixelsPerMinute;
+        => (time.ToTimeSpan().TotalMinutes - ScheduleStartMinute) * PixelsPerMinute;
+
+    private double TimeOffset(int minute)
+        => (minute - ScheduleStartMinute) * PixelsPerMinute;
+
+    private static string FormatTimeLabel(int minute)
+        => FormattableString.Invariant($"{minute / 60:00}:{minute % 60:00}");
 
     private static string EmptySlotLabel(DateOnly day, TimeOnly time, WorkerResponse worker)
         => $"Doble clic para crear una cita el {day:dd/MM} a las {time.ToString("HH:mm", CultureInfo.InvariantCulture)} con {worker.Name}";
@@ -616,17 +788,24 @@
     {
         workerIndexes.TryGetValue(appointment.WorkerId, out var workerIndex);
         var workerCount = Math.Max(1, workers.Length);
-        var top = (appointment.StartsAt.LocalDateTime.TimeOfDay - settings!.StartTime.ToTimeSpan()).TotalMinutes * PixelsPerMinute;
-        var height = appointment.DurationMinutes * PixelsPerMinute;
-        var left = Math.Max(0, workerIndex) * 100d / workerCount;
-        var width = 100d / workerCount;
+        var top = (BusinessTimeZone.ToLocalDateTime(appointment.StartsAt).TimeOfDay.TotalMinutes - ScheduleStartMinute) * PixelsPerMinute;
+        var height = Math.Max(15, appointment.DurationMinutes) * PixelsPerMinute;
+        var workerWidth = 100d / workerCount;
+        var placement = appointmentPlacements.TryGetValue(appointment.Id, out var assignedPlacement)
+            ? assignedPlacement
+            : new AppointmentPlacement(0, 1);
+        var laneCount = Math.Max(1, placement.LaneCount);
+        var width = workerWidth / laneCount;
+        var left = Math.Max(0, workerIndex) * workerWidth + placement.Lane * width;
         workerColors.TryGetValue(appointment.WorkerId, out var color);
         color ??= "#13CBE8";
-        return FormattableString.Invariant($"top:{top:0.##}px;height:{height:0.##}px;left:calc({left:0.##}% + 2px);width:calc({width:0.##}% - 4px);--appointment-color:{color}");
+        return FormattableString.Invariant($"top:{top:0.##}px;height:{height:0.##}px;left:{left:0.###}%;width:{width:0.###}%;--appointment-color:{color}");
     }
 
     private string WorkerName(int workerId)
         => workerNames.TryGetValue(workerId, out var name) ? name : "Trabajador";
+
+    private readonly record struct AppointmentPlacement(int Lane, int LaneCount);
 
     private void OpenNewAppointment()
         => OpenNewAppointment(null, null, null);
@@ -640,7 +819,7 @@
         {
             startsAt = appointmentDate.ToDateTime(selectedTime);
         }
-        else if (appointmentDate == DateOnly.FromDateTime(DateTime.Today))
+        else if (appointmentDate == BusinessTimeZone.Today)
         {
             if (!TryGetDefaultAppointmentStart(appointmentDate, out startsAt))
             {
@@ -674,7 +853,7 @@
     private bool TryGetDefaultAppointmentStart(DateOnly date, out DateTime startsAt)
     {
         var openingTime = date.ToDateTime(settings!.StartTime);
-        var now = DateTime.Now;
+        var now = BusinessTimeZone.LocalNow;
         if (openingTime > now)
         {
             startsAt = openingTime;
@@ -697,7 +876,7 @@
 
     private static string? PastAppointmentError(DateTime startsAt)
     {
-        var now = DateTime.Now;
+        var now = BusinessTimeZone.LocalNow;
         if (DateOnly.FromDateTime(startsAt) < DateOnly.FromDateTime(now))
         {
             return "No se pueden crear citas en días pasados.";
@@ -711,14 +890,14 @@
         private void OpenEditAppointment(AppointmentResponse appointment)
     {
         editingId = appointment.Id;
-        editorWarning = SpecialDayWarning(DateOnly.FromDateTime(appointment.StartsAt.LocalDateTime));
+        editorWarning = SpecialDayWarning(DateOnly.FromDateTime(BusinessTimeZone.ToLocalDateTime(appointment.StartsAt)));
         form = new AppointmentEditor.AppointmentForm
         {
             CustomerName = appointment.CustomerName,
             Phone = appointment.Phone,
             WorkerId = appointment.WorkerId,
             ServiceId = appointment.ServiceId,
-            StartsAt = appointment.StartsAt.LocalDateTime
+            StartsAt = BusinessTimeZone.ToLocalDateTime(appointment.StartsAt)
         };
         isEditorOpen = true;
     }
@@ -804,8 +983,9 @@
             return;
         }
 
-        moveFirstAppointmentStartsAt = selected.MinBy(appointment => appointment.StartsAt)?.StartsAt.LocalDateTime
-            ?? DateTime.Today.AddHours(9);
+        moveFirstAppointmentStartsAt = selected.MinBy(appointment => appointment.StartsAt) is { } first
+            ? BusinessTimeZone.ToLocalDateTime(first.StartsAt)
+            : BusinessTimeZone.Today.ToDateTime(TimeOnly.MinValue).AddHours(9);
         selectionError = null;
         isMoveDialogOpen = true;
     }
@@ -832,7 +1012,7 @@
             var response = await Http.PostAsJsonAsync("api/appointments/move", new MoveAppointmentsRequest
             {
                 AppointmentIds = selectedAppointmentIds.ToArray(),
-                FirstAppointmentStartsAt = new DateTimeOffset(DateTime.SpecifyKind(moveFirstAppointmentStartsAt, DateTimeKind.Local))
+                FirstAppointmentStartsAt = BusinessTimeZone.FromLocalDateTime(moveFirstAppointmentStartsAt)
             });
             if (!response.IsSuccessStatusCode)
             {
@@ -859,6 +1039,10 @@
             {
                 selectionError = "No se pudieron confirmar los cambios en Firestore.";
             }
+        }
+        catch (ArgumentException)
+        {
+            selectionError = "La hora seleccionada no existe en la zona horaria del negocio por el cambio al horario de verano.";
         }
         catch (JSException exception)
         {

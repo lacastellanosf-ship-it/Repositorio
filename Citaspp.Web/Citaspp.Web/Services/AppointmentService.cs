@@ -5,7 +5,11 @@ namespace Citaspp.Web.Services;
 public sealed class AppointmentService(AppointmentRepository repository) : IAppointmentService
 {
     public AppointmentResponse[] GetAppointments(DateTimeOffset start, DateTimeOffset end)
-        => repository.GetAppointments(start.DateTime, end.DateTime).Select(Map).ToArray();
+        => repository.GetAppointments(
+            BusinessTimeZone.ToLocalDateTime(start),
+            BusinessTimeZone.ToLocalDateTime(end))
+            .Select(Map)
+            .ToArray();
 
     public AppointmentResponse? GetAppointment(int id)
         => repository.GetAppointment(id) is { } appointment ? Map(appointment) : null;
@@ -17,7 +21,7 @@ public sealed class AppointmentService(AppointmentRepository repository) : IAppo
             request.Phone,
             request.WorkerId,
             request.ServiceId,
-            request.StartsAt.DateTime,
+            BusinessTimeZone.ToLocalDateTime(request.StartsAt),
             allowSpecialDays: true);
 
         return GetAppointment(id)
@@ -37,7 +41,7 @@ public sealed class AppointmentService(AppointmentRepository repository) : IAppo
             request.Phone,
             request.WorkerId,
             request.ServiceId,
-            request.StartsAt.DateTime,
+            BusinessTimeZone.ToLocalDateTime(request.StartsAt),
             allowSpecialDays: true);
 
         return GetAppointment(id);
@@ -51,7 +55,7 @@ public sealed class AppointmentService(AppointmentRepository repository) : IAppo
     public int MoveAppointments(MoveAppointmentsRequest request)
         => repository.MoveAppointments(
             request.AppointmentIds,
-            request.FirstAppointmentStartsAt.DateTime);
+            BusinessTimeZone.ToLocalDateTime(request.FirstAppointmentStartsAt));
 
     public WorkerResponse[] GetWorkers()
         => repository.GetWorkers()
@@ -183,8 +187,5 @@ public sealed class AppointmentService(AppointmentRepository repository) : IAppo
         => new(service.Id, service.Name, service.DurationMinutes);
 
     private static DateTimeOffset ToOffset(DateTime value)
-    {
-        var local = DateTime.SpecifyKind(value, DateTimeKind.Local);
-        return new DateTimeOffset(local);
-    }
+        => BusinessTimeZone.FromLocalDateTime(value);
 }
