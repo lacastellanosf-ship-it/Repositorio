@@ -164,7 +164,15 @@ internal sealed class LocalApiMessageHandler(
         {
             var body = await ReadBodyAsync<CreateAppointmentRequest>(request, cancellationToken);
             ValidateRequest(body);
-            var saved = SaveAppointment(state, null, body.CustomerName, body.Phone, body.WorkerId, body.ServiceId, body.StartsAt);
+            var saved = SaveAppointment(
+                state,
+                null,
+                body.CustomerName,
+                body.Phone,
+                body.Email,
+                body.WorkerId,
+                body.ServiceId,
+                body.StartsAt);
             return new RouteResult(
                 (int)HttpStatusCode.Created,
                 MapAppointment(state, saved),
@@ -218,7 +226,15 @@ internal sealed class LocalApiMessageHandler(
 
                 var body = await ReadBodyAsync<UpdateAppointmentRequest>(request, cancellationToken);
                 ValidateRequest(body);
-                var saved = SaveAppointment(state, id, body.CustomerName, body.Phone, body.WorkerId, body.ServiceId, body.StartsAt);
+                var saved = SaveAppointment(
+                    state,
+                    id,
+                    body.CustomerName,
+                    body.Phone,
+                    body.Email,
+                    body.WorkerId,
+                    body.ServiceId,
+                    body.StartsAt);
                 return new RouteResult((int)HttpStatusCode.OK, MapAppointment(state, saved), Persist: true);
             }
 
@@ -275,6 +291,7 @@ internal sealed class LocalApiMessageHandler(
                 null,
                 body.CustomerName,
                 body.Phone,
+                body.Email,
                 body.WorkerId,
                 body.ServiceId,
                 body.StartsAt);
@@ -344,6 +361,7 @@ internal sealed class LocalApiMessageHandler(
                     id,
                     body.CustomerName,
                     body.Phone,
+                    body.Email,
                     body.WorkerId,
                     body.ServiceId,
                     body.StartsAt);
@@ -675,6 +693,7 @@ internal sealed class LocalApiMessageHandler(
         int? appointmentId,
         string customerName,
         string phone,
+        string? email,
         int workerId,
         int serviceId,
         DateTimeOffset startsAt)
@@ -692,6 +711,12 @@ internal sealed class LocalApiMessageHandler(
         if (phone.Length != 9 && phone.Length != 12)
         {
             throw new LocalApiException((int)HttpStatusCode.BadRequest, "Introduce un teléfono de 9 dígitos o uno internacional de 12 dígitos.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(email) &&
+            (email.Length > 254 || !new EmailAddressAttribute().IsValid(email)))
+        {
+            throw new LocalApiException((int)HttpStatusCode.BadRequest, "Introduce una dirección de correo electrónico válida.");
         }
 
         if (appointmentId is not null && state.Appointments.All(appointment => appointment.Id != appointmentId))
@@ -763,6 +788,7 @@ internal sealed class LocalApiMessageHandler(
             appointmentId ?? state.NextAppointmentId++,
             customerName.Trim(),
             phone.Trim(),
+            string.IsNullOrWhiteSpace(email) ? null : email.Trim(),
             workerId,
             serviceId,
             service.Name,

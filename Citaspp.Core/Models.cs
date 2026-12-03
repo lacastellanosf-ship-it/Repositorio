@@ -12,7 +12,8 @@ public sealed record Appointment(
     int ServiceId,
     string ServiceName,
     int DurationMinutes,
-    DateTime StartsAt)
+    DateTime StartsAt,
+    string? Email)
 {
     public DateTime EndsAt => StartsAt.AddMinutes(DurationMinutes);
 }

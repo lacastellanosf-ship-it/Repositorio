@@ -19,6 +19,7 @@ public sealed class AppointmentService(AppointmentRepository repository) : IAppo
         var id = repository.CreateAppointment(
             request.CustomerName,
             request.Phone,
+            request.Email,
             request.WorkerId,
             request.ServiceId,
             BusinessTimeZone.ToLocalDateTime(request.StartsAt),
@@ -39,6 +40,7 @@ public sealed class AppointmentService(AppointmentRepository repository) : IAppo
             id,
             request.CustomerName,
             request.Phone,
+            request.Email,
             request.WorkerId,
             request.ServiceId,
             BusinessTimeZone.ToLocalDateTime(request.StartsAt),
@@ -175,6 +177,7 @@ public sealed class AppointmentService(AppointmentRepository repository) : IAppo
             appointment.Id,
             appointment.CustomerName,
             appointment.Phone,
+            appointment.Email,
             appointment.WorkerId,
             appointment.ServiceId,
             appointment.ServiceName,

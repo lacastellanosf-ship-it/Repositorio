@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using System.ComponentModel.DataAnnotations;
 
 namespace Citaspp;
 
@@ -38,6 +39,7 @@ public sealed class AppointmentRepository
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 customer_name TEXT NOT NULL,
                 phone TEXT NOT NULL,
+                email TEXT,
                 worker_id INTEGER NOT NULL REFERENCES workers(id),
                 service_id INTEGER NOT NULL REFERENCES services(id),
                 duration_minutes INTEGER NOT NULL,
@@ -62,6 +64,13 @@ public sealed class AppointmentRepository
                     WHERE services.id = appointments.service_id
                 );
                 """;
+            migration.ExecuteNonQuery();
+        }
+
+        if (!AppointmentEmailExists(connection))
+        {
+            using var migration = connection.CreateCommand();
+            migration.CommandText = "ALTER TABLE appointments ADD COLUMN email TEXT;";
             migration.ExecuteNonQuery();
         }
 
@@ -266,7 +275,7 @@ public sealed class AppointmentRepository
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT a.id, a.customer_name, a.phone, a.worker_id, a.service_id,
-                   s.name, a.duration_minutes, a.starts_at
+                   s.name, a.duration_minutes, a.starts_at, a.email
             FROM appointments a
             JOIN services s ON s.id = a.service_id
             WHERE a.starts_at >= $start AND a.starts_at < $end
@@ -286,7 +295,8 @@ public sealed class AppointmentRepository
                 reader.GetInt32(4),
                 reader.GetString(5),
                 reader.GetInt32(6),
-                DateTime.Parse(reader.GetString(7))));
+                DateTime.Parse(reader.GetString(7)),
+                reader.IsDBNull(8) ? null : reader.GetString(8)));
         }
 
         return appointments;
@@ -298,7 +308,7 @@ public sealed class AppointmentRepository
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT a.id, a.customer_name, a.phone, a.worker_id, a.service_id,
-                   s.name, a.duration_minutes, a.starts_at
+                   s.name, a.duration_minutes, a.starts_at, a.email
             FROM appointments a
             JOIN services s ON s.id = a.service_id
             WHERE a.starts_at >= $start AND a.starts_at < $end
@@ -318,7 +328,8 @@ public sealed class AppointmentRepository
                 reader.GetInt32(4),
                 reader.GetString(5),
                 reader.GetInt32(6),
-                DateTime.Parse(reader.GetString(7))));
+                DateTime.Parse(reader.GetString(7)),
+                reader.IsDBNull(8) ? null : reader.GetString(8)));
         }
 
         return appointments;
@@ -330,7 +341,7 @@ public sealed class AppointmentRepository
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT a.id, a.customer_name, a.phone, a.worker_id, a.service_id,
-                   s.name, a.duration_minutes, a.starts_at
+                   s.name, a.duration_minutes, a.starts_at, a.email
             FROM appointments a
             JOIN services s ON s.id = a.service_id
             WHERE a.id = $id;
@@ -350,7 +361,8 @@ public sealed class AppointmentRepository
             reader.GetInt32(4),
             reader.GetString(5),
             reader.GetInt32(6),
-            DateTime.Parse(reader.GetString(7)));
+            DateTime.Parse(reader.GetString(7)),
+            reader.IsDBNull(8) ? null : reader.GetString(8));
     }
 
     public string GetWorkerColor(int id)
@@ -424,26 +436,29 @@ public sealed class AppointmentRepository
     public int CreateAppointment(
         string customerName,
         string phone,
+        string? email,
         int workerId,
         int serviceId,
         DateTime startsAt,
         bool allowSpecialDays = false)
-        => SaveAppointment(null, customerName, phone, workerId, serviceId, startsAt, allowSpecialDays);
+        => SaveAppointment(null, customerName, phone, email, workerId, serviceId, startsAt, allowSpecialDays);
 
     public void UpdateAppointment(
         int appointmentId,
         string customerName,
         string phone,
+        string? email,
         int workerId,
         int serviceId,
         DateTime startsAt,
         bool allowSpecialDays = false)
-        => SaveAppointment(appointmentId, customerName, phone, workerId, serviceId, startsAt, allowSpecialDays);
+        => SaveAppointment(appointmentId, customerName, phone, email, workerId, serviceId, startsAt, allowSpecialDays);
 
     private int SaveAppointment(
         int? appointmentId,
         string customerName,
         string phone,
+        string? email,
         int workerId,
         int serviceId,
         DateTime startsAt,
@@ -462,6 +477,13 @@ public sealed class AppointmentRepository
         if (phone.Length != 9 && phone.Length != 12)
         {
             throw new ArgumentException("Introduce un teléfono de 9 dígitos o uno internacional de 12 dígitos.");
+        }
+
+        var normalizedEmail = string.IsNullOrWhiteSpace(email) ? null : email.Trim();
+        if (normalizedEmail is not null &&
+            (normalizedEmail.Length > 254 || !new EmailAddressAttribute().IsValid(normalizedEmail)))
+        {
+            throw new ArgumentException("Introduce una dirección de correo electrónico válida.");
         }
 
         if (appointmentId is null && startsAt <= DateTime.Now)
@@ -531,16 +553,17 @@ public sealed class AppointmentRepository
         command.CommandText = appointmentId.HasValue
             ? """
               UPDATE appointments
-              SET customer_name = $customer, phone = $phone, worker_id = $worker,
+              SET customer_name = $customer, phone = $phone, email = $email, worker_id = $worker,
                   service_id = $service, duration_minutes = $duration, starts_at = $start
               WHERE id = $id;
               """
             : """
-              INSERT INTO appointments(customer_name, phone, worker_id, service_id, duration_minutes, starts_at)
-              VALUES($customer, $phone, $worker, $service, $duration, $start);
+              INSERT INTO appointments(customer_name, phone, email, worker_id, service_id, duration_minutes, starts_at)
+              VALUES($customer, $phone, $email, $worker, $service, $duration, $start);
               """;
         command.Parameters.AddWithValue("$customer", customerName.Trim());
         command.Parameters.AddWithValue("$phone", phone.Trim());
+        command.Parameters.AddWithValue("$email", (object?)normalizedEmail ?? DBNull.Value);
         command.Parameters.AddWithValue("$worker", worker.Id);
         command.Parameters.AddWithValue("$service", service.Id);
         command.Parameters.AddWithValue("$duration", service.DurationMinutes);
@@ -768,6 +791,22 @@ public sealed class AppointmentRepository
         while (reader.Read())
         {
             if (reader.GetString(1) == "duration_minutes")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool AppointmentEmailExists(SqliteConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA table_info(appointments);";
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            if (reader.GetString(1) == "email")
             {
                 return true;
             }

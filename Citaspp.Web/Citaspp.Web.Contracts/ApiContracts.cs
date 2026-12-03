@@ -7,6 +7,7 @@ public sealed record AppointmentResponse(
     int Id,
     string CustomerName,
     string Phone,
+    string? Email,
     int WorkerId,
     int ServiceId,
     string ServiceName,
@@ -22,6 +23,9 @@ public sealed record CreateAppointmentRequest
 
     [Required, RegularExpression(@"^(?:\d{9}|\d{12})$")]
     public required string Phone { get; init; }
+
+    [EmailAddress, StringLength(254)]
+    public string? Email { get; init; }
 
     [Range(1, int.MaxValue)]
     public required int WorkerId { get; init; }
@@ -40,6 +44,9 @@ public sealed record UpdateAppointmentRequest
 
     [Required, RegularExpression(@"^(?:\d{9}|\d{12})$")]
     public required string Phone { get; init; }
+
+    [EmailAddress, StringLength(254)]
+    public string? Email { get; init; }
 
     [Range(1, int.MaxValue)]
     public required int WorkerId { get; init; }

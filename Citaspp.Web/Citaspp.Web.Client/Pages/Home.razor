@@ -76,11 +76,6 @@
                 </div>
                 <span class="stat-accent"></span>
             </article>
-            <article class="stat-card stat-lime stat-clients">
-                <span class="stat-icon">◎</span>
-                <div><span class="stat-label">CLIENTES</span><strong>@appointments.Select(item => item.Phone).Distinct().Count()</strong></div>
-                <span class="stat-accent"></span>
-            </article>
         </section>
 
         @if (OutOfHoursAppointmentCount > 0)
@@ -142,7 +137,7 @@
             }
 
             <div class="calendar-scroll">
-                <div class="week-grid" style="--day-count:7">
+                <div class="week-grid" style="--day-count:7" @ref="weekGridElement">
                     <div class="time-column">
                         <div class="time-heading">HORA</div>
                         <div class="time-track" style="height:@(ScheduleHeight)px">
@@ -171,7 +166,7 @@
                                     <small>Fin de semana</small>
                                 }
                             </header>
-                            <div class="day-track" style="height:@(ScheduleHeight)px" aria-label="@day.ToString("dddd d MMMM", SpanishCulture)">
+                            <div class="day-track" style="height:@(ScheduleHeight)px" data-day="@day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" aria-label="@day.ToString("dddd d MMMM", SpanishCulture)">
                                 @if (ScheduleStartMinute < settings.StartTime.ToTimeSpan().TotalMinutes)
                                 {
                                     <div class="outside-hours-shade" style="top:0;height:@(TimeOffset(settings.StartTime))px"></div>
@@ -189,6 +184,9 @@
                                                 style="@EmptySlotStyle(worker, time)"
                                                 title="@(isSpecialDay ? "Clic para crear cita con aviso" : "Doble clic para crear cita")"
                                                 aria-label="@EmptySlotLabel(day, time, worker)"
+                                                data-day="@day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)"
+                                                data-time="@time.ToString("HH:mm", CultureInfo.InvariantCulture)"
+                                                data-worker-id="@worker.Id"
                                                 @onclick="() => HandleEmptySlotClick(day, time, worker.Id, isSpecialDay)"
                                                 @ondblclick="() => OpenNewAppointment(day, time, worker.Id)"></button>
                                     }
@@ -198,6 +196,7 @@
                                     <button type="button"
                                             class="appointment-card @(appointment.DurationMinutes <= 15 ? "compact" : "") @(selectedAppointmentIds.Contains(appointment.Id) ? "selected" : "")"
                                             style="@AppointmentStyle(appointment)"
+                                            data-appointment-id="@appointment.Id"
                                             title="@($"{appointment.CustomerName} · {BusinessTimeZone.ToLocalDateTime(appointment.StartsAt):HH:mm} · {appointment.ServiceName}")"
                                             aria-pressed="@selectedAppointmentIds.Contains(appointment.Id)"
                                             @onclick="args => HandleAppointmentClick(appointment, args)">
@@ -301,6 +300,10 @@
     private int? firebaseConfigurationSubscriptionId;
     private CancellationTokenSource? deviceClockCancellation;
     private Task? deviceClockTask;
+    private ElementReference weekGridElement;
+    private IJSObjectReference? appointmentDragModule;
+    private DotNetObjectReference<Home>? appointmentDragCallback;
+    private bool appointmentDragInitialized;
 
     private DateOnly WeekStart => selectedDate.AddDays(-(((int)selectedDate.DayOfWeek + 6) % 7));
     private DateOnly[] WeekDays => Enumerable.Range(0, 7).Select(offset => WeekStart.AddDays(offset)).ToArray();
@@ -379,6 +382,124 @@
         }
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (settings is null || appointmentDragInitialized)
+        {
+            return;
+        }
+
+        appointmentDragInitialized = true;
+        try
+        {
+            appointmentDragModule = await JavaScript.InvokeAsync<IJSObjectReference>(
+                "import",
+                "./appointment-drag.js");
+            appointmentDragCallback = DotNetObjectReference.Create(this);
+            await appointmentDragModule.InvokeVoidAsync(
+                "attachAppointmentDrag",
+                weekGridElement,
+                appointmentDragCallback);
+        }
+        catch (JSException)
+        {
+            errorMessage = "No se pudo activar el arrastre de citas. Puedes moverlas desde la edición.";
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    [JSInvokable]
+    public Task OnAppointmentDropped(int appointmentId, string targetDay, string targetTime, int targetWorkerId)
+        => InvokeAsync(() => MoveAppointmentToSlot(appointmentId, targetDay, targetTime, targetWorkerId));
+
+    private async Task MoveAppointmentToSlot(
+        int appointmentId,
+        string targetDay,
+        string targetTime,
+        int targetWorkerId)
+    {
+        if (isBulkSaving)
+        {
+            return;
+        }
+
+        if (!DateOnly.TryParseExact(
+                targetDay,
+                "yyyy-MM-dd",
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out var day) ||
+            !TimeOnly.TryParseExact(
+                targetTime,
+                "HH:mm",
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out var time) ||
+            workers.All(worker => worker.Id != targetWorkerId))
+        {
+            errorMessage = "No se pudo identificar la fecha, la hora o el trabajador de destino.";
+            return;
+        }
+
+        var appointment = appointments.FirstOrDefault(item => item.Id == appointmentId);
+        if (appointment is null)
+        {
+            errorMessage = "La cita ya no está disponible en la agenda. Actualiza la página e inténtalo de nuevo.";
+            return;
+        }
+
+        isBulkSaving = true;
+        errorMessage = null;
+        var moveConfirmed = false;
+        try
+        {
+            var response = await Http.PutAsJsonAsync($"api/appointments/{appointment.Id}", new UpdateAppointmentRequest
+            {
+                CustomerName = appointment.CustomerName,
+                Phone = appointment.Phone,
+                Email = appointment.Email,
+                WorkerId = targetWorkerId,
+                ServiceId = appointment.ServiceId,
+                StartsAt = BusinessTimeZone.FromLocalDateTime(day.ToDateTime(time))
+            });
+            if (!response.IsSuccessStatusCode)
+            {
+                errorMessage = await ApiErrorReader.ReadAsync(response);
+                return;
+            }
+
+            moveConfirmed = true;
+            selectedDate = day;
+            ClearSelection();
+            await LoadAppointments();
+            await SubscribeAppointmentsToWeekAsync();
+        }
+        catch (HttpRequestException)
+        {
+            if (moveConfirmed)
+            {
+                ClearScheduleData();
+                errorMessage = "La cita se movió en Firestore, pero no se pudo recargar la agenda. Pulsa Actualizar para volver a intentarlo.";
+            }
+            else
+            {
+                errorMessage = "No se pudo confirmar el cambio de la cita.";
+            }
+        }
+        catch (ArgumentException)
+        {
+            errorMessage = "La hora de destino no existe por el cambio al horario de verano.";
+        }
+        catch (JSException exception)
+        {
+            errorMessage = FirebaseClient.UserFriendlyError(exception);
+        }
+        finally
+        {
+            isBulkSaving = false;
+        }
+    }
+
     private async Task SignOut()
     {
         try
@@ -399,6 +520,13 @@
             await deviceClockTask;
         }
         deviceClockCancellation?.Dispose();
+
+        if (appointmentDragModule is not null)
+        {
+            await appointmentDragModule.InvokeVoidAsync("detachAppointmentDrag", weekGridElement);
+            await appointmentDragModule.DisposeAsync();
+        }
+        appointmentDragCallback?.Dispose();
 
         if (firebaseSubscriptionId is { } subscriptionId)
         {
@@ -895,6 +1023,7 @@
         {
             CustomerName = appointment.CustomerName,
             Phone = appointment.Phone,
+            Email = appointment.Email ?? "",
             WorkerId = appointment.WorkerId,
             ServiceId = appointment.ServiceId,
             StartsAt = BusinessTimeZone.ToLocalDateTime(appointment.StartsAt)

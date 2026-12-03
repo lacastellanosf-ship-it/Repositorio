@@ -30,6 +30,11 @@
                     <InputText @bind-Value="Form.Phone" inputmode="numeric" pattern="[0-9]{9}|[0-9]{12}" maxlength="12" autocomplete="tel" />
                     <ValidationMessage For="() => Form.Phone" />
                 </label>
+                <label class="form-field">
+                    <span>Correo electrónico <small>opcional</small></span>
+                    <InputText @bind-Value="Form.Email" type="email" maxlength="254" autocomplete="email" />
+                    <ValidationMessage For="() => Form.Email" />
+                </label>
                 <div class="form-row">
                     <label class="form-field">
                         <span>Trabajador</span>
@@ -118,6 +123,7 @@
                 {
                     CustomerName = Form.CustomerName,
                     Phone = Form.Phone,
+                    Email = string.IsNullOrWhiteSpace(Form.Email) ? null : Form.Email.Trim(),
                     WorkerId = Form.WorkerId,
                     ServiceId = Form.ServiceId,
                     StartsAt = startsAt
@@ -129,6 +135,7 @@
                 {
                     CustomerName = Form.CustomerName,
                     Phone = Form.Phone,
+                    Email = string.IsNullOrWhiteSpace(Form.Email) ? null : Form.Email.Trim(),
                     WorkerId = Form.WorkerId,
                     ServiceId = Form.ServiceId,
                     StartsAt = startsAt
@@ -169,6 +176,10 @@
         [Required(ErrorMessage = "Escribe el teléfono.")]
         [RegularExpression(@"^(?:\d{9}|\d{12})$", ErrorMessage = "Usa 9 dígitos nacionales o 12 con prefijo internacional.")]
         public string Phone { get; set; } = "";
+
+        [EmailAddress(ErrorMessage = "Introduce una dirección de correo electrónico válida.")]
+        [StringLength(254, ErrorMessage = "El correo no puede superar los 254 caracteres.")]
+        public string Email { get; set; } = "";
 
         [Range(1, int.MaxValue)]
         public int WorkerId { get; set; }

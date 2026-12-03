@@ -166,6 +166,7 @@ function serializeAppointment(appointment, id = appointment.id) {
         id,
         customerName: appointment.customerName,
         phone: appointment.phone,
+        email: appointment.email ?? null,
         workerId: appointment.workerId,
         serviceId: appointment.serviceId,
         serviceName: appointment.serviceName,
@@ -181,6 +182,7 @@ function toAppointment(document) {
         id: Number(data.id),
         customerName: data.customerName,
         phone: data.phone,
+        email: data.email ?? null,
         workerId: Number(data.workerId),
         serviceId: Number(data.serviceId),
         serviceName: data.serviceName,
@@ -237,6 +239,7 @@ async function migrateLocalAppointments() {
                     batch.set(eventRef, serializeAppointment({
                         customerName: appointment.customerName ?? appointment.CustomerName,
                         phone: appointment.phone ?? appointment.Phone,
+                        email: appointment.email ?? appointment.Email ?? null,
                         workerId: appointment.workerId ?? appointment.WorkerId,
                         serviceId: appointment.serviceId ?? appointment.ServiceId,
                         serviceName: appointment.serviceName ?? appointment.ServiceName,
