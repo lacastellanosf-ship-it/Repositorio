@@ -8,6 +8,10 @@ let database;
 let initialization;
 let nextSubscriptionId = 1;
 const subscriptions = new Map();
+const deviceClockValidationTtlMs = 5 * 60 * 1000;
+const deviceClockToleranceMs = 5 * 60 * 1000;
+let deviceClockValidationExpiresAt = 0;
+let deviceClockValidationPromise;
 
 function isConfigured() {
     const requiredKeys = ["apiKey", "authDomain", "projectId", "messagingSenderId", "appId"];
@@ -15,6 +19,10 @@ function isConfigured() {
         const value = firebaseConfig[key];
         return typeof value === "string" && value.length > 0 && !value.startsWith("PEGA_AQUI_");
     });
+}
+
+function getDeviceTimeZoneId() {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "desconocida";
 }
 
 async function ensureInitialized() {
@@ -263,11 +271,21 @@ async function migrateLocalAppointments() {
 
 export async function initialize() {
     if (!await ensureInitialized()) {
-        return { configured: false, authenticated: false, authorized: false, email: null, isAdmin: false };
+        return {
+            configured: false,
+            authenticated: false,
+            authorized: false,
+            email: null,
+            isAdmin: false,
+            deviceTimeZoneId: getDeviceTimeZoneId()
+        };
     }
 
     const user = await waitForUser();
     const authorized = await isAuthorized(user);
+    if (user && authorized) {
+        await validateDeviceClock();
+    }
     const migratedAppointments = user && authorized && isAdmin(user)
         ? await migrateLocalAppointments()
         : 0;
@@ -277,7 +295,8 @@ export async function initialize() {
         authorized,
         email: user?.email ?? null,
         migratedAppointments,
-        isAdmin: isAdmin(user)
+        isAdmin: isAdmin(user),
+        deviceTimeZoneId: getDeviceTimeZoneId()
     };
 }
 
@@ -293,6 +312,7 @@ export async function signIn(email, password) {
         throw new Error("Esta cuenta no está autorizada para acceder a la agenda.");
     }
 
+    await validateDeviceClock();
     const migratedAppointments = isAdmin(credential.user)
         ? await migrateLocalAppointments()
         : 0;
@@ -300,8 +320,48 @@ export async function signIn(email, password) {
         email: credential.user.email,
         migratedAppointments,
         isAdmin: isAdmin(credential.user),
-        authorized
+        authorized,
+        deviceTimeZoneId: getDeviceTimeZoneId()
     };
+}
+
+export async function validateDeviceClock() {
+    await requireUser();
+
+    if (Date.now() >= deviceClockValidationExpiresAt) {
+        if (!deviceClockValidationPromise) {
+            deviceClockValidationPromise = (async () => {
+                const reference = firestoreSdk.doc(
+                    database,
+                    "metadata",
+                    `device-clock-${crypto.randomUUID()}`);
+                try {
+                    await firestoreSdk.setDoc(reference, {
+                        serverTime: firestoreSdk.serverTimestamp()
+                    });
+                    const snapshot = await firestoreSdk.getDocFromServer(reference);
+                    const serverTime = snapshot.data()?.serverTime;
+                    if (!(serverTime instanceof firestoreSdk.Timestamp)) {
+                        throw new Error("No se pudo obtener la hora del servidor de Firebase.");
+                    }
+
+                    if (Math.abs(Date.now() - serverTime.toMillis()) > deviceClockToleranceMs) {
+                        throw new Error("DEVICE_CLOCK_OUT_OF_SYNC");
+                    }
+
+                    deviceClockValidationExpiresAt = Date.now() + deviceClockValidationTtlMs;
+                } finally {
+                    await firestoreSdk.deleteDoc(reference);
+                }
+            })().finally(() => {
+                deviceClockValidationPromise = undefined;
+            });
+        }
+
+        await deviceClockValidationPromise;
+    }
+
+    return getDeviceTimeZoneId();
 }
 
 export async function signOut() {

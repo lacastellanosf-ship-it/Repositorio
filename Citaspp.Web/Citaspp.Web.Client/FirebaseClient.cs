@@ -52,7 +52,12 @@ public sealed class FirebaseClient(IJSRuntime jsRuntime) : IAsyncDisposable
 
     public async Task ValidateDeviceClockAsync()
     {
-        DeviceTimeZoneId = await (await GetModuleAsync()).InvokeAsync<string>("validateDeviceClock");
+        var deviceTimeZoneId = await (await GetModuleAsync()).InvokeAsync<string>("validateDeviceClock");
+        if (DeviceTimeZoneId != deviceTimeZoneId)
+        {
+            DeviceTimeZoneId = deviceTimeZoneId;
+            StateChanged?.Invoke();
+        }
     }
 
     public async Task<AppointmentResponse[]> GetAppointmentsAsync(DateTimeOffset start, DateTimeOffset end)
