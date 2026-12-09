@@ -4,8 +4,8 @@
 
 @if (IsOpen)
 {
-    <div class="modal-backdrop" role="presentation" @onclick="Close">
-        <section class="appointment-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" @onclick:stopPropagation="true">
+    <div class="modal-backdrop appointment-editor-backdrop" role="presentation" @onclick="Close">
+        <section class="appointment-modal appointment-editor-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" @onclick:stopPropagation="true">
             <header class="modal-header">
                 <div>
                     <p class="eyebrow">DETALLES DE LA RESERVA</p>
@@ -19,79 +19,81 @@
             }
             <EditForm Model="Form" OnValidSubmit="HandleValidSubmit">
                 <DataAnnotationsValidator />
-                <ValidationSummary />
-                <label class="form-field">
-                    <span>Nombre del cliente</span>
-                    <InputText @bind-Value="Form.CustomerName" maxlength="100" autocomplete="name" />
-                    <ValidationMessage For="() => Form.CustomerName" />
-                </label>
-                <div class="contact-field form-field">
-                    <div class="contact-field-heading">
-                        <label for="appointment-phone" class="contact-field-label">Teléfono <small>9 dígitos o 12 con prefijo internacional</small></label>
-                        <div class="contact-field-options">
-                            @if (string.IsNullOrWhiteSpace(Form.Phone))
-                            {
-                                <svg class="missing-contact-icon" viewBox="0 0 16 16" aria-label="Falta el teléfono" role="img">
-                                    <path d="M4.1 1.5h2.1l1 3.2-1.6 1.5a11 11 0 0 0 4.2 4.2l1.5-1.6 3.2 1v2.1a1.6 1.6 0 0 1-1.6 1.6A11.4 11.4 0 0 1 2.5 3.1a1.6 1.6 0 0 1 1.6-1.6z"></path>
-                                </svg>
-                            }
-                            <label class="required-toggle">
-                                <InputCheckbox @bind-Value="Form.PhoneRequired" />
-                                <span>Obligatorio</span>
-                            </label>
-                        </div>
-                    </div>
-                    <InputText id="appointment-phone" @bind-Value="Form.Phone" inputmode="numeric" pattern="[0-9]{9}|[0-9]{12}" maxlength="12" autocomplete="tel" />
-                    <ValidationMessage For="() => Form.Phone" />
-                </div>
-                <div class="contact-field form-field">
-                    <div class="contact-field-heading">
-                        <label for="appointment-email" class="contact-field-label">Correo electrónico</label>
-                        <div class="contact-field-options">
-                            @if (string.IsNullOrWhiteSpace(Form.Email))
-                            {
-                                <svg class="missing-contact-icon" viewBox="0 0 16 16" aria-label="Falta el correo electrónico" role="img">
-                                    <rect x="1.5" y="3" width="13" height="10" rx="1.5"></rect>
-                                    <path d="m2 4 6 5 6-5"></path>
-                                </svg>
-                            }
-                            <label class="required-toggle">
-                                <InputCheckbox @bind-Value="Form.EmailRequired" />
-                                <span>Obligatorio</span>
-                            </label>
-                        </div>
-                    </div>
-                    <InputText id="appointment-email" @bind-Value="Form.Email" type="email" maxlength="254" autocomplete="email" />
-                    <ValidationMessage For="() => Form.Email" />
-                </div>
-                <div class="form-row">
+                <div class="appointment-form-scroll">
+                    <ValidationSummary />
                     <label class="form-field">
-                        <span>Trabajador</span>
-                        <InputSelect @bind-Value="Form.WorkerId">
-                            @foreach (var worker in Workers)
-                            {
-                                <option value="@worker.Id">@worker.Name</option>
-                            }
-                        </InputSelect>
+                        <span>Nombre del cliente</span>
+                        <InputText @bind-Value="Form.CustomerName" maxlength="100" autocomplete="name" />
+                        <ValidationMessage For="() => Form.CustomerName" />
                     </label>
+                    <div class="contact-field form-field">
+                        <div class="contact-field-heading">
+                            <label for="appointment-phone" class="contact-field-label">Teléfono <small>9 dígitos o 12 con prefijo internacional</small></label>
+                            <div class="contact-field-options">
+                                @if (string.IsNullOrWhiteSpace(Form.Phone))
+                                {
+                                    <svg class="missing-contact-icon" viewBox="0 0 16 16" aria-label="Falta el teléfono" role="img">
+                                        <path d="M4.1 1.5h2.1l1 3.2-1.6 1.5a11 11 0 0 0 4.2 4.2l1.5-1.6 3.2 1v2.1a1.6 1.6 0 0 1-1.6 1.6A11.4 11.4 0 0 1 2.5 3.1a1.6 1.6 0 0 1 1.6-1.6z"></path>
+                                    </svg>
+                                }
+                                <label class="required-toggle">
+                                    <InputCheckbox @bind-Value="Form.PhoneRequired" />
+                                    <span>Obligatorio</span>
+                                </label>
+                            </div>
+                        </div>
+                        <InputText id="appointment-phone" @bind-Value="Form.Phone" inputmode="numeric" pattern="[0-9]{9}|[0-9]{12}" maxlength="12" autocomplete="tel" />
+                        <ValidationMessage For="() => Form.Phone" />
+                    </div>
+                    <div class="contact-field form-field">
+                        <div class="contact-field-heading">
+                            <label for="appointment-email" class="contact-field-label">Correo electrónico</label>
+                            <div class="contact-field-options">
+                                @if (string.IsNullOrWhiteSpace(Form.Email))
+                                {
+                                    <svg class="missing-contact-icon" viewBox="0 0 16 16" aria-label="Falta el correo electrónico" role="img">
+                                        <rect x="1.5" y="3" width="13" height="10" rx="1.5"></rect>
+                                        <path d="m2 4 6 5 6-5"></path>
+                                    </svg>
+                                }
+                                <label class="required-toggle">
+                                    <InputCheckbox @bind-Value="Form.EmailRequired" />
+                                    <span>Obligatorio</span>
+                                </label>
+                            </div>
+                        </div>
+                        <InputText id="appointment-email" @bind-Value="Form.Email" type="email" maxlength="254" autocomplete="email" />
+                        <ValidationMessage For="() => Form.Email" />
+                    </div>
+                    <div class="form-row">
+                        <label class="form-field">
+                            <span>Trabajador</span>
+                            <InputSelect @bind-Value="Form.WorkerId">
+                                @foreach (var worker in Workers)
+                                {
+                                    <option value="@worker.Id">@worker.Name</option>
+                                }
+                            </InputSelect>
+                        </label>
+                        <label class="form-field">
+                            <span>Servicio</span>
+                            <InputSelect @bind-Value="Form.ServiceId">
+                                @foreach (var service in Services)
+                                {
+                                    <option value="@service.Id">@service.Name (@service.DurationMinutes min)</option>
+                                }
+                            </InputSelect>
+                        </label>
+                    </div>
                     <label class="form-field">
-                        <span>Servicio</span>
-                        <InputSelect @bind-Value="Form.ServiceId">
-                            @foreach (var service in Services)
-                            {
-                                <option value="@service.Id">@service.Name (@service.DurationMinutes min)</option>
-                            }
-                        </InputSelect>
+                        <span>Fecha y hora</span>
+                        <InputDate @bind-Value="Form.StartsAt" Type="InputDateType.DateTimeLocal" />
                     </label>
+                    @if (!string.IsNullOrWhiteSpace(error))
+                    {
+                        <div class="notice error-notice" role="alert">@error</div>
+                    }
                 </div>
-                <label class="form-field">
-                    <span>Fecha y hora</span>
-                    <InputDate @bind-Value="Form.StartsAt" Type="InputDateType.DateTimeLocal" />
-                </label>
-                @if (!string.IsNullOrWhiteSpace(error))
-                {
-                    <div class="notice error-notice" role="alert">@error</div>
-                }
                 <footer class="modal-actions">
                     @if (Id.HasValue)
                     {
