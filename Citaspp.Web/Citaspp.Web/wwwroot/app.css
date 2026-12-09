@@ -297,8 +297,8 @@ h1 span {
 
 .stat-clock {
     justify-content: center;
-    justify-self: center;
-    width: min(100%, 380px);
+    justify-self: stretch;
+    width: 100%;
     text-align: center;
 }
 
