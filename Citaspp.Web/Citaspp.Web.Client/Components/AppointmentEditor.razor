@@ -211,6 +211,7 @@
         [RegularExpression(@"^(?:\d{9}|\d{12})$", ErrorMessage = "Usa 9 dígitos nacionales o 12 con prefijo internacional.")]
         public string Phone { get; set; } = "";
 
+        [OptionalEmailAddress]
         [StringLength(254, ErrorMessage = "El correo no puede superar los 254 caracteres.")]
         public string Email { get; set; } = "";
 
@@ -236,11 +237,6 @@
             if (EmailRequired && string.IsNullOrWhiteSpace(Email))
             {
                 yield return new ValidationResult("Escribe el correo electrónico.", [nameof(Email)]);
-            }
-
-            if (!string.IsNullOrWhiteSpace(Email) && !new EmailAddressAttribute().IsValid(Email))
-            {
-                yield return new ValidationResult("Introduce una dirección de correo electrónico válida.", [nameof(Email)]);
             }
         }
     }

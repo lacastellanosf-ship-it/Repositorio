@@ -2,6 +2,27 @@ using System.ComponentModel.DataAnnotations;
 
 namespace Citaspp.Web.Contracts;
 
+public sealed class OptionalEmailAddressAttribute : ValidationAttribute
+{
+    private readonly EmailAddressAttribute emailAddress = new();
+
+    public OptionalEmailAddressAttribute()
+    {
+        ErrorMessage = "Introduce una dirección de correo electrónico válida.";
+    }
+
+    public override bool IsValid(object? value)
+    {
+        if (value is null)
+        {
+            return true;
+        }
+
+        return value is string email &&
+            (string.IsNullOrWhiteSpace(email) || emailAddress.IsValid(email));
+    }
+}
+
 /// <summary>Appointment data returned by the web API.</summary>
 public sealed record AppointmentResponse(
     int Id,
@@ -28,7 +49,7 @@ public sealed record CreateAppointmentRequest : IValidatableObject
 
     public bool EmailRequired { get; init; }
 
-    [StringLength(254)]
+    [OptionalEmailAddress, StringLength(254)]
     public string? Email { get; init; }
 
     [Range(1, int.MaxValue)]
@@ -49,11 +70,6 @@ public sealed record CreateAppointmentRequest : IValidatableObject
         if (EmailRequired && string.IsNullOrWhiteSpace(Email))
         {
             yield return new ValidationResult("Escribe el correo electrónico.", [nameof(Email)]);
-        }
-
-        if (!string.IsNullOrWhiteSpace(Email) && !new EmailAddressAttribute().IsValid(Email))
-        {
-            yield return new ValidationResult("Introduce una dirección de correo electrónico válida.", [nameof(Email)]);
         }
     }
 }
@@ -71,7 +87,7 @@ public sealed record UpdateAppointmentRequest : IValidatableObject
 
     public bool EmailRequired { get; init; }
 
-    [StringLength(254)]
+    [OptionalEmailAddress, StringLength(254)]
     public string? Email { get; init; }
 
     [Range(1, int.MaxValue)]
@@ -92,11 +108,6 @@ public sealed record UpdateAppointmentRequest : IValidatableObject
         if (EmailRequired && string.IsNullOrWhiteSpace(Email))
         {
             yield return new ValidationResult("Escribe el correo electrónico.", [nameof(Email)]);
-        }
-
-        if (!string.IsNullOrWhiteSpace(Email) && !new EmailAddressAttribute().IsValid(Email))
-        {
-            yield return new ValidationResult("Introduce una dirección de correo electrónico válida.", [nameof(Email)]);
         }
     }
 }
