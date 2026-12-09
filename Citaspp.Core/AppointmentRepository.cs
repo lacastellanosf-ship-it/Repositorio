@@ -464,17 +464,18 @@ public sealed class AppointmentRepository
         DateTime startsAt,
         bool allowSpecialDays)
     {
-        if (string.IsNullOrWhiteSpace(customerName) || string.IsNullOrWhiteSpace(phone))
+        if (string.IsNullOrWhiteSpace(customerName))
         {
-            throw new ArgumentException("El nombre y el teléfono del cliente son obligatorios.");
+            throw new ArgumentException("El nombre del cliente es obligatorio.");
         }
 
-        if (phone.Any(character => !char.IsDigit(character)))
+        var normalizedPhone = string.IsNullOrWhiteSpace(phone) ? "" : phone.Trim();
+        if (normalizedPhone.Any(character => !char.IsDigit(character)))
         {
             throw new ArgumentException("El teléfono solo puede contener dígitos.");
         }
 
-        if (phone.Length != 9 && phone.Length != 12)
+        if (normalizedPhone.Length > 0 && normalizedPhone.Length != 9 && normalizedPhone.Length != 12)
         {
             throw new ArgumentException("Introduce un teléfono de 9 dígitos o uno internacional de 12 dígitos.");
         }
@@ -562,7 +563,7 @@ public sealed class AppointmentRepository
               VALUES($customer, $phone, $email, $worker, $service, $duration, $start);
               """;
         command.Parameters.AddWithValue("$customer", customerName.Trim());
-        command.Parameters.AddWithValue("$phone", phone.Trim());
+        command.Parameters.AddWithValue("$phone", normalizedPhone);
         command.Parameters.AddWithValue("$email", (object?)normalizedEmail ?? DBNull.Value);
         command.Parameters.AddWithValue("$worker", worker.Id);
         command.Parameters.AddWithValue("$service", service.Id);

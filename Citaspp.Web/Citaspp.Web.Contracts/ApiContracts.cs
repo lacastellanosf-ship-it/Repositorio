@@ -16,15 +16,19 @@ public sealed record AppointmentResponse(
     DateTimeOffset EndsAt);
 
 /// <summary>Data required to create an appointment.</summary>
-public sealed record CreateAppointmentRequest
+public sealed record CreateAppointmentRequest : IValidatableObject
 {
     [Required, StringLength(100)]
     public required string CustomerName { get; init; }
 
-    [Required, RegularExpression(@"^(?:\d{9}|\d{12})$")]
+    [RegularExpression(@"^(?:\d{9}|\d{12})$")]
     public required string Phone { get; init; }
 
-    [EmailAddress, StringLength(254)]
+    public bool PhoneRequired { get; init; }
+
+    public bool EmailRequired { get; init; }
+
+    [StringLength(254)]
     public string? Email { get; init; }
 
     [Range(1, int.MaxValue)]
@@ -34,18 +38,40 @@ public sealed record CreateAppointmentRequest
     public required int ServiceId { get; init; }
 
     public required DateTimeOffset StartsAt { get; init; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (PhoneRequired && string.IsNullOrWhiteSpace(Phone))
+        {
+            yield return new ValidationResult("Escribe el teléfono.", [nameof(Phone)]);
+        }
+
+        if (EmailRequired && string.IsNullOrWhiteSpace(Email))
+        {
+            yield return new ValidationResult("Escribe el correo electrónico.", [nameof(Email)]);
+        }
+
+        if (!string.IsNullOrWhiteSpace(Email) && !new EmailAddressAttribute().IsValid(Email))
+        {
+            yield return new ValidationResult("Introduce una dirección de correo electrónico válida.", [nameof(Email)]);
+        }
+    }
 }
 
 /// <summary>Data required to update an appointment.</summary>
-public sealed record UpdateAppointmentRequest
+public sealed record UpdateAppointmentRequest : IValidatableObject
 {
     [Required, StringLength(100)]
     public required string CustomerName { get; init; }
 
-    [Required, RegularExpression(@"^(?:\d{9}|\d{12})$")]
+    [RegularExpression(@"^(?:\d{9}|\d{12})$")]
     public required string Phone { get; init; }
 
-    [EmailAddress, StringLength(254)]
+    public bool PhoneRequired { get; init; }
+
+    public bool EmailRequired { get; init; }
+
+    [StringLength(254)]
     public string? Email { get; init; }
 
     [Range(1, int.MaxValue)]
@@ -55,6 +81,24 @@ public sealed record UpdateAppointmentRequest
     public required int ServiceId { get; init; }
 
     public required DateTimeOffset StartsAt { get; init; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (PhoneRequired && string.IsNullOrWhiteSpace(Phone))
+        {
+            yield return new ValidationResult("Escribe el teléfono.", [nameof(Phone)]);
+        }
+
+        if (EmailRequired && string.IsNullOrWhiteSpace(Email))
+        {
+            yield return new ValidationResult("Escribe el correo electrónico.", [nameof(Email)]);
+        }
+
+        if (!string.IsNullOrWhiteSpace(Email) && !new EmailAddressAttribute().IsValid(Email))
+        {
+            yield return new ValidationResult("Introduce una dirección de correo electrónico válida.", [nameof(Email)]);
+        }
+    }
 }
 
 /// <summary>Identifiers of appointments to delete together.</summary>

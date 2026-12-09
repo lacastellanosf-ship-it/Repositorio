@@ -698,17 +698,18 @@ internal sealed class LocalApiMessageHandler(
         int serviceId,
         DateTimeOffset startsAt)
     {
-        if (string.IsNullOrWhiteSpace(customerName) || string.IsNullOrWhiteSpace(phone))
+        if (string.IsNullOrWhiteSpace(customerName))
         {
-            throw new LocalApiException((int)HttpStatusCode.BadRequest, "El nombre y el teléfono del cliente son obligatorios.");
+            throw new LocalApiException((int)HttpStatusCode.BadRequest, "El nombre del cliente es obligatorio.");
         }
 
-        if (phone.Any(character => !char.IsDigit(character)))
+        var normalizedPhone = string.IsNullOrWhiteSpace(phone) ? "" : phone.Trim();
+        if (normalizedPhone.Any(character => !char.IsDigit(character)))
         {
             throw new LocalApiException((int)HttpStatusCode.BadRequest, "El teléfono solo puede contener dígitos.");
         }
 
-        if (phone.Length != 9 && phone.Length != 12)
+        if (normalizedPhone.Length > 0 && normalizedPhone.Length != 9 && normalizedPhone.Length != 12)
         {
             throw new LocalApiException((int)HttpStatusCode.BadRequest, "Introduce un teléfono de 9 dígitos o uno internacional de 12 dígitos.");
         }
@@ -787,7 +788,7 @@ internal sealed class LocalApiMessageHandler(
         var saved = new AppointmentResponse(
             appointmentId ?? state.NextAppointmentId++,
             customerName.Trim(),
-            phone.Trim(),
+            normalizedPhone,
             string.IsNullOrWhiteSpace(email) ? null : email.Trim(),
             workerId,
             serviceId,

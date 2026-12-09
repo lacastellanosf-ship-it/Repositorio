@@ -205,10 +205,29 @@
                                             class="appointment-card @(appointment.DurationMinutes <= 15 ? "compact" : "") @(selectedAppointmentIds.Contains(appointment.Id) ? "selected" : "")"
                                             style="@AppointmentStyle(appointment)"
                                             data-appointment-id="@appointment.Id"
-                                            title="@($"{appointment.CustomerName} · {BusinessTimeZone.ToLocalDateTime(appointment.StartsAt):HH:mm} · {appointment.ServiceName}")"
+                                            title="@AppointmentTitle(appointment)"
+                                            aria-label="@AppointmentAccessibleLabel(appointment)"
                                             aria-pressed="@selectedAppointmentIds.Contains(appointment.Id)"
                                             @onclick="args => HandleAppointmentClick(appointment, args)">
                                         <strong>@appointment.CustomerName</strong>
+                                        @if (MissingContactDescription(appointment) is not null)
+                                        {
+                                            <div class="appointment-missing-contact-icons" aria-hidden="true">
+                                                @if (string.IsNullOrWhiteSpace(appointment.Phone))
+                                                {
+                                                    <svg class="missing-contact-icon" viewBox="0 0 16 16">
+                                                        <path d="M4.1 1.5h2.1l1 3.2-1.6 1.5a11 11 0 0 0 4.2 4.2l1.5-1.6 3.2 1v2.1a1.6 1.6 0 0 1-1.6 1.6A11.4 11.4 0 0 1 2.5 3.1a1.6 1.6 0 0 1 1.6-1.6z"></path>
+                                                    </svg>
+                                                }
+                                                @if (string.IsNullOrWhiteSpace(appointment.Email))
+                                                {
+                                                    <svg class="missing-contact-icon" viewBox="0 0 16 16">
+                                                        <rect x="1.5" y="3" width="13" height="10" rx="1.5"></rect>
+                                                        <path d="m2 4 6 5 6-5"></path>
+                                                    </svg>
+                                                }
+                                            </div>
+                                        }
                                         @if (appointment.DurationMinutes > 15)
                                         {
                                             <span>@BusinessTimeZone.ToLocalDateTime(appointment.StartsAt).ToString("HH:mm") · @WorkerName(appointment.WorkerId)</span>
@@ -905,6 +924,42 @@
         OpenEditAppointment(appointment);
     }
 
+    private string AppointmentTitle(AppointmentResponse appointment)
+    {
+        var title = $"{appointment.CustomerName} · {BusinessTimeZone.ToLocalDateTime(appointment.StartsAt):HH:mm} · {appointment.ServiceName}";
+        var missingContact = MissingContactDescription(appointment);
+        return missingContact is null ? title : $"{title} · {missingContact}";
+    }
+
+    private string AppointmentAccessibleLabel(AppointmentResponse appointment)
+    {
+        var label = AppointmentTitle(appointment);
+        return MissingContactDescription(appointment) is null
+            ? label
+            : $"{label}. Perfil incompleto.";
+    }
+
+    private static string? MissingContactDescription(AppointmentResponse appointment)
+    {
+        var missing = new List<string>();
+        if (string.IsNullOrWhiteSpace(appointment.Phone))
+        {
+            missing.Add("el teléfono");
+        }
+
+        if (string.IsNullOrWhiteSpace(appointment.Email))
+        {
+            missing.Add("el correo electrónico");
+        }
+
+        return missing.Count switch
+        {
+            0 => null,
+            1 => $"Falta {missing[0]}",
+            _ => $"Faltan {string.Join(" y ", missing)}"
+        };
+    }
+
     private void ClearSelection()
     {
         selectedAppointmentIds.Clear();
@@ -1031,6 +1086,7 @@
         {
             CustomerName = appointment.CustomerName,
             Phone = appointment.Phone,
+            PhoneRequired = !string.IsNullOrWhiteSpace(appointment.Phone),
             Email = appointment.Email ?? "",
             WorkerId = appointment.WorkerId,
             ServiceId = appointment.ServiceId,

@@ -25,16 +25,45 @@
                     <InputText @bind-Value="Form.CustomerName" maxlength="100" autocomplete="name" />
                     <ValidationMessage For="() => Form.CustomerName" />
                 </label>
-                <label class="form-field">
-                    <span>Teléfono <small>9 dígitos o 12 con prefijo internacional</small></span>
-                    <InputText @bind-Value="Form.Phone" inputmode="numeric" pattern="[0-9]{9}|[0-9]{12}" maxlength="12" autocomplete="tel" />
+                <div class="contact-field form-field">
+                    <div class="contact-field-heading">
+                        <label for="appointment-phone" class="contact-field-label">Teléfono <small>9 dígitos o 12 con prefijo internacional</small></label>
+                        <div class="contact-field-options">
+                            @if (string.IsNullOrWhiteSpace(Form.Phone))
+                            {
+                                <svg class="missing-contact-icon" viewBox="0 0 16 16" aria-label="Falta el teléfono" role="img">
+                                    <path d="M4.1 1.5h2.1l1 3.2-1.6 1.5a11 11 0 0 0 4.2 4.2l1.5-1.6 3.2 1v2.1a1.6 1.6 0 0 1-1.6 1.6A11.4 11.4 0 0 1 2.5 3.1a1.6 1.6 0 0 1 1.6-1.6z"></path>
+                                </svg>
+                            }
+                            <label class="required-toggle">
+                                <InputCheckbox @bind-Value="Form.PhoneRequired" />
+                                <span>Obligatorio</span>
+                            </label>
+                        </div>
+                    </div>
+                    <InputText id="appointment-phone" @bind-Value="Form.Phone" inputmode="numeric" pattern="[0-9]{9}|[0-9]{12}" maxlength="12" autocomplete="tel" />
                     <ValidationMessage For="() => Form.Phone" />
-                </label>
-                <label class="form-field">
-                    <span>Correo electrónico <small>opcional</small></span>
-                    <InputText @bind-Value="Form.Email" type="email" maxlength="254" autocomplete="email" />
+                </div>
+                <div class="contact-field form-field">
+                    <div class="contact-field-heading">
+                        <label for="appointment-email" class="contact-field-label">Correo electrónico</label>
+                        <div class="contact-field-options">
+                            @if (string.IsNullOrWhiteSpace(Form.Email))
+                            {
+                                <svg class="missing-contact-icon" viewBox="0 0 16 16" aria-label="Falta el correo electrónico" role="img">
+                                    <rect x="1.5" y="3" width="13" height="10" rx="1.5"></rect>
+                                    <path d="m2 4 6 5 6-5"></path>
+                                </svg>
+                            }
+                            <label class="required-toggle">
+                                <InputCheckbox @bind-Value="Form.EmailRequired" />
+                                <span>Obligatorio</span>
+                            </label>
+                        </div>
+                    </div>
+                    <InputText id="appointment-email" @bind-Value="Form.Email" type="email" maxlength="254" autocomplete="email" />
                     <ValidationMessage For="() => Form.Email" />
-                </label>
+                </div>
                 <div class="form-row">
                     <label class="form-field">
                         <span>Trabajador</span>
@@ -123,7 +152,9 @@
                 {
                     CustomerName = Form.CustomerName,
                     Phone = Form.Phone,
+                    PhoneRequired = Form.PhoneRequired,
                     Email = string.IsNullOrWhiteSpace(Form.Email) ? null : Form.Email.Trim(),
+                    EmailRequired = Form.EmailRequired,
                     WorkerId = Form.WorkerId,
                     ServiceId = Form.ServiceId,
                     StartsAt = startsAt
@@ -135,7 +166,9 @@
                 {
                     CustomerName = Form.CustomerName,
                     Phone = Form.Phone,
+                    PhoneRequired = Form.PhoneRequired,
                     Email = string.IsNullOrWhiteSpace(Form.Email) ? null : Form.Email.Trim(),
+                    EmailRequired = Form.EmailRequired,
                     WorkerId = Form.WorkerId,
                     ServiceId = Form.ServiceId,
                     StartsAt = startsAt
@@ -167,19 +200,21 @@
         await OnDeleted.InvokeAsync(id);
     }
 
-    public class AppointmentForm
+    public class AppointmentForm : IValidatableObject
     {
         [Required(ErrorMessage = "Escribe el nombre del cliente.")]
         [StringLength(100, ErrorMessage = "El nombre no puede superar los 100 caracteres.")]
         public string CustomerName { get; set; } = "";
 
-        [Required(ErrorMessage = "Escribe el teléfono.")]
         [RegularExpression(@"^(?:\d{9}|\d{12})$", ErrorMessage = "Usa 9 dígitos nacionales o 12 con prefijo internacional.")]
         public string Phone { get; set; } = "";
 
-        [EmailAddress(ErrorMessage = "Introduce una dirección de correo electrónico válida.")]
         [StringLength(254, ErrorMessage = "El correo no puede superar los 254 caracteres.")]
         public string Email { get; set; } = "";
+
+        public bool PhoneRequired { get; set; } = true;
+
+        public bool EmailRequired { get; set; }
 
         [Range(1, int.MaxValue)]
         public int WorkerId { get; set; }
@@ -188,5 +223,23 @@
         public int ServiceId { get; set; }
 
         public DateTime StartsAt { get; set; } = BusinessTimeZone.LocalNow;
+
+        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+        {
+            if (PhoneRequired && string.IsNullOrWhiteSpace(Phone))
+            {
+                yield return new ValidationResult("Escribe el teléfono.", [nameof(Phone)]);
+            }
+
+            if (EmailRequired && string.IsNullOrWhiteSpace(Email))
+            {
+                yield return new ValidationResult("Escribe el correo electrónico.", [nameof(Email)]);
+            }
+
+            if (!string.IsNullOrWhiteSpace(Email) && !new EmailAddressAttribute().IsValid(Email))
+            {
+                yield return new ValidationResult("Introduce una dirección de correo electrónico válida.", [nameof(Email)]);
+            }
+        }
     }
 }

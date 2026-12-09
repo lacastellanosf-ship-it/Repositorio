@@ -714,6 +714,27 @@ h1 span {
     white-space: nowrap;
 }
 
+.missing-contact-icon {
+    width: 13px;
+    height: 13px;
+    flex: 0 0 auto;
+    fill: none;
+    stroke: #ff6b78;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.6;
+}
+
+.appointment-missing-contact-icons {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    filter: drop-shadow(0 1px 2px #101720);
+}
+
 .appointment-card span {
     overflow: hidden;
     margin-top: 2px;
@@ -1271,7 +1292,50 @@ h1 span {
     font-weight: 400;
 }
 
-.form-field input, .form-field select {
+.contact-field {
+    display: grid;
+    gap: 7px;
+}
+
+.contact-field-heading,
+.contact-field-options,
+.required-toggle {
+    display: flex;
+    align-items: center;
+}
+
+.contact-field-heading {
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.contact-field-label {
+    color: #c4ceda;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.contact-field-options {
+    gap: 9px;
+}
+
+.required-toggle {
+    gap: 5px;
+    color: #aeb9c7;
+    font-size: 10px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.required-toggle input {
+    width: 14px;
+    min-height: 14px;
+    margin: 0;
+    accent-color: #13cbe8;
+}
+
+.form-field input:not([type="checkbox"]), .form-field select {
     width: 100%;
     min-height: 39px;
     padding: 0 10px;
@@ -1284,7 +1348,7 @@ h1 span {
     color-scheme: dark;
 }
 
-.form-field input:focus, .form-field select:focus {
+.form-field input:not([type="checkbox"]):focus, .form-field select:focus {
     border-color: #13cbe8;
     box-shadow: 0 0 0 3px rgba(19, 203, 232, .11);
 }
