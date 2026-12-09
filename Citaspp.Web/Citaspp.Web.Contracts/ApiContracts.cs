@@ -18,9 +18,22 @@ public sealed class OptionalEmailAddressAttribute : ValidationAttribute
             return true;
         }
 
-        return value is string email &&
-            (string.IsNullOrWhiteSpace(email) ||
-                (emailAddress.IsValid(email) && email.Length - email.LastIndexOf('.') - 1 >= 2));
+        if (value is not string email)
+        {
+            return value is null;
+        }
+
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            return true;
+        }
+
+        var atIndex = email.LastIndexOf('@');
+        var lastDotIndex = email.LastIndexOf('.');
+        return emailAddress.IsValid(email) &&
+            atIndex > 0 &&
+            lastDotIndex > atIndex + 1 &&
+            email.Length - lastDotIndex - 1 >= 2;
     }
 }
 
