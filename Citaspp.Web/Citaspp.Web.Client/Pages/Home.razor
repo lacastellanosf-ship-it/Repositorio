@@ -260,7 +260,8 @@
                            Services="services"
                            OnClose="CloseEditor"
                            OnSaved="HandleAppointmentSaved"
-                           OnDeleted="HandleAppointmentDeleted" />
+                           OnDeleted="HandleAppointmentDeleted"
+                           OnContactRequirementsChanged="HandleContactRequirementsChanged" />
 
 @if (isMoveDialogOpen)
 
@@ -304,7 +305,9 @@
     private ServiceResponse[] services = [];
     private HolidayResponse[] holidays = [];
     private ScheduleSettingsResponse? settings;
-        private AppointmentEditor.AppointmentForm form = new();
+    private AppointmentEditor.AppointmentForm form = new();
+    private bool phoneRequired = true;
+    private bool emailRequired;
     private int? editingId;
     private bool isLoading = true;
     private bool isRefreshing;
@@ -387,6 +390,7 @@
 
         try
         {
+            await LoadContactRequirementsAsync();
             await LoadScheduleData();
             await SubscribeConfigurationAsync();
             await SubscribeAppointmentsToWeekAsync();
@@ -1034,6 +1038,8 @@
         form = new AppointmentEditor.AppointmentForm
         {
             StartsAt = startsAt,
+            PhoneRequired = phoneRequired,
+            EmailRequired = emailRequired,
             WorkerId = workerId ?? workers.FirstOrDefault()?.Id ?? 1,
             ServiceId = services.FirstOrDefault()?.Id ?? 1
         };
@@ -1086,8 +1092,9 @@
         {
             CustomerName = appointment.CustomerName,
             Phone = appointment.Phone,
-            PhoneRequired = !string.IsNullOrWhiteSpace(appointment.Phone),
+            PhoneRequired = phoneRequired,
             Email = appointment.Email ?? "",
+            EmailRequired = emailRequired,
             WorkerId = appointment.WorkerId,
             ServiceId = appointment.ServiceId,
             StartsAt = BusinessTimeZone.ToLocalDateTime(appointment.StartsAt)
@@ -1101,6 +1108,51 @@
         isEditorOpen = false;
         editorWarning = null;
     }
+
+    private async Task LoadContactRequirementsAsync()
+    {
+        try
+        {
+            var preferences = await JavaScript.InvokeAsync<ContactRequirementPreferences?>(
+                "citasppStorage.readContactRequirements");
+            if (preferences is null)
+            {
+                return;
+            }
+
+            phoneRequired = preferences.PhoneRequired;
+            emailRequired = preferences.EmailRequired;
+            form.PhoneRequired = phoneRequired;
+            form.EmailRequired = emailRequired;
+        }
+        catch (JSException)
+        {
+            errorMessage = "No se pudieron cargar las preferencias de obligatoriedad guardadas en este dispositivo.";
+        }
+    }
+
+    private async Task HandleContactRequirementsChanged()
+    {
+        phoneRequired = form.PhoneRequired;
+        emailRequired = form.EmailRequired;
+        try
+        {
+            await JavaScript.InvokeVoidAsync(
+                "citasppStorage.writeContactRequirements",
+                phoneRequired,
+                emailRequired);
+            if (errorMessage == "No se pudieron guardar las preferencias de obligatoriedad en este dispositivo.")
+            {
+                errorMessage = null;
+            }
+        }
+        catch (JSException)
+        {
+            errorMessage = "No se pudieron guardar las preferencias de obligatoriedad en este dispositivo.";
+        }
+    }
+
+    private sealed record ContactRequirementPreferences(bool PhoneRequired, bool EmailRequired);
 
     private async Task HandleAppointmentSaved()
     {

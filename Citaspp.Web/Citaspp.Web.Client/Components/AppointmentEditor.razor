@@ -37,7 +37,7 @@
                                     </svg>
                                 }
                                 <label class="required-toggle">
-                                    <InputCheckbox @bind-Value="Form.PhoneRequired" />
+                                    <InputCheckbox @bind-Value="Form.PhoneRequired" @bind-Value:after="NotifyContactRequirementsChangedAsync" />
                                     <span>Obligatorio</span>
                                 </label>
                             </div>
@@ -57,7 +57,7 @@
                                     </svg>
                                 }
                                 <label class="required-toggle">
-                                    <InputCheckbox @bind-Value="Form.EmailRequired" />
+                                    <InputCheckbox @bind-Value="Form.EmailRequired" @bind-Value:after="NotifyContactRequirementsChangedAsync" />
                                     <span>Obligatorio</span>
                                 </label>
                             </div>
@@ -119,9 +119,13 @@
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback OnSaved { get; set; }
     [Parameter] public EventCallback<int> OnDeleted { get; set; }
+    [Parameter] public EventCallback OnContactRequirementsChanged { get; set; }
 
     private string? error;
     private bool isSaving;
+
+    private Task NotifyContactRequirementsChangedAsync()
+        => OnContactRequirementsChanged.InvokeAsync();
 
     private async Task Close()
     {
